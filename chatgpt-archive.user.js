@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.8
+// @version      0.2.11
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -15,7 +15,7 @@
 // @run-at       document-end
 // ==/UserScript==
 
-(a=>{if(typeof GM_addStyle=="function"){GM_addStyle(a);return}const e=document.createElement("style");e.textContent=a,document.head.append(e)})(" #chatgpt-archive-root{position:relative;z-index:2147483647;display:flex;flex:0 0 auto;align-items:center;color:var(--color-text-tertiary, currentColor);font:13px/1.45 ui-sans-serif,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif}#chatgpt-archive-root[data-docked=false]{display:none}#chatgpt-live-stream-root[data-docked=true]+#chatgpt-archive-root{margin-inline-start:-8px}#chatgpt-archive-root button{border:0;border-radius:9px;cursor:pointer;font:inherit}#chatgpt-archive-root button:disabled{cursor:not-allowed;opacity:.45}.cga-launch{position:relative;display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center;padding:0;background:transparent;color:inherit}.cga-launch:hover,.cga-launch:focus-visible{background:var(--token-interactive-bg-secondary-hover, rgb(0 0 0 / .08))}.cga-launch svg{display:block}.cga-launch:after{position:absolute;bottom:calc(100% + 8px);left:50%;z-index:2147483647;padding:5px 8px;border-radius:6px;background:#171717;color:#fff;content:attr(data-tooltip);font-size:12px;line-height:1;opacity:0;pointer-events:none;transform:translate(-50%) translateY(3px);transition:opacity .12s ease,transform .12s ease;white-space:nowrap}.cga-launch:hover:after,.cga-launch:focus-visible:after{opacity:1;transform:translate(-50%) translateY(0)}.cga-panel{position:fixed;inset:auto auto 72px 8px;margin:0;z-index:2147483647;box-sizing:border-box;display:flex;width:min(620px,calc(100vw - 16px));max-height:calc(100vh - 88px);flex-direction:column;padding:16px;overflow-y:auto;overscroll-behavior:contain;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#1f2937;box-shadow:0 15px 45px #0003}.cga-panel:not(:popover-open){display:none}.cga-panel>*{flex:0 0 auto}.cga-head,.cga-toolbar,.cga-selection-toolbar,.cga-actions{display:flex;align-items:center;gap:8px}.cga-head{justify-content:space-between}.cga-head strong{font-size:15px}.cga-toolbar{flex-wrap:wrap;margin-top:12px;padding:8px 0;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb}.cga-source,.cga-search{min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:7px;background:#fff;color:inherit;font:inherit}.cga-source{max-width:210px}#chatgpt-archive-root .cga-source{-webkit-appearance:auto;-moz-appearance:auto;appearance:auto}.cga-source-loading{display:inline-flex;align-items:center;gap:5px;color:#6b7280;font-size:12px;white-space:nowrap}.cga-source-loading[hidden]{display:none}.cga-spinner{width:13px;height:13px;border:2px solid #d1d5db;border-top-color:#10a37f;border-radius:50%;animation:cga-spin .7s linear infinite}@keyframes cga-spin{to{transform:rotate(360deg)}}.cga-search{flex:1 1 160px}.cga-toolbar-meta{display:flex;flex:1 0 100%;align-items:center;justify-content:space-between;gap:8px}.cga-version{color:#6b7280;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}.cga-search-help{display:flex;flex:1 0 100%;align-items:center;gap:5px;color:#6b7280;font-size:11px}.cga-copy-separator{padding:2px 7px;background:#e5e7eb;color:#111827;font-weight:600;-webkit-user-select:all;user-select:all}.cga-selection-toolbar{flex-wrap:wrap;padding:8px 2px}.cga-selection-toolbar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.cga-selected-count{margin-left:auto;color:#6b7280}.cga-check-updates{padding:4px 8px;background:#e5e7eb;color:#111827}.cga-local-status{color:#6b7280;font-size:11px;white-space:nowrap}.cga-refresh{margin-left:auto;padding:5px 9px;background:#e5e7eb;color:#111827}.cga-list-header,.cga-conversation{display:grid;min-width:0;grid-template-columns:15px minmax(0,1fr) 76px 76px 76px;align-items:center;gap:9px}.cga-list-header{padding:5px 8px;color:#6b7280;font-size:11px}.cga-list-header button{overflow:hidden;padding:2px 0;background:transparent;color:inherit;font-size:inherit;text-align:left;text-overflow:ellipsis;white-space:nowrap}.cga-list-header .cga-sort-active{color:#047857;font-weight:600}.cga-selection-list{min-height:96px;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb}.cga-list-message{margin:18px 0;color:#6b7280;text-align:center}.cga-list-error{color:#b91c1c}.cga-conversation{padding:7px 8px;border-radius:8px;cursor:pointer}.cga-conversation:hover{background:#f3f4f6}.cga-conversation-needs-download{background:#fffbeb}.cga-conversation-needs-download:hover{background:#fef3c7}.cga-conversation-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cga-conversation-date{overflow:hidden;color:#6b7280;font-size:10.5px;text-overflow:ellipsis;white-space:nowrap}.cga-conversation-date.cga-date-active{color:#047857}.cga-local-date.cga-local-needs-download{color:#b45309;font-weight:600}#chatgpt-archive-root input[type=checkbox]{width:15px;height:15px;flex:0 0 auto;-webkit-appearance:auto;-moz-appearance:auto;appearance:auto;accent-color:#10a37f}.cga-page-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}.cga-page-actions button{padding:6px 12px;background:#e5e7eb;color:#111827}.cga-page-actions button[hidden]{display:none}.cga-close{width:28px;height:28px;background:transparent;color:inherit;font-size:20px!important}.cga-actions{flex-wrap:wrap;margin:12px 0}.cga-download-attachments{display:inline-flex;align-items:center;gap:6px;margin-right:auto;cursor:pointer}.cga-actions button{padding:7px 10px;background:#e5e7eb;color:#111827}.cga-actions .cga-export{background:#10a37f;color:#fff}.cga-actions .cga-cancel{background:#fee2e2;color:#991b1b}.cga-log-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.cga-log-head strong{font-size:12px}.cga-log-actions{display:flex;gap:6px}.cga-log-actions button{padding:5px 9px;background:#e5e7eb;color:#111827}.cga-status{min-height:110px;max-height:240px;flex:0 1 auto;margin:6px 0 0;padding:10px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;color:inherit;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}.cga-progress{width:100%;margin-top:9px}.cga-tone-success .cga-status{color:#15803d}.cga-tone-warning .cga-status{color:#b45309}.cga-tone-error .cga-status{color:#b91c1c}@media(prefers-color-scheme:dark){.cga-panel{border-color:#4b5563;background:#202123;color:#e5e7eb}.cga-toolbar,.cga-selection-list{border-color:#374151}.cga-source,.cga-search{border-color:#4b5563;background:#202123;color:#e5e7eb}.cga-selected-count,.cga-local-status,.cga-source-loading,.cga-version,.cga-search-help,.cga-list-message,.cga-conversation-date,.cga-list-header{color:#9ca3af}.cga-list-header .cga-sort-active,.cga-conversation-date.cga-date-active{color:#34d399}.cga-list-error{color:#f87171}.cga-conversation:hover{background:#2f3033}.cga-conversation-needs-download{background:#3a3019}.cga-conversation-needs-download:hover{background:#493a19}.cga-local-date.cga-local-needs-download{color:#fbbf24}.cga-refresh,.cga-check-updates,.cga-copy-separator,.cga-log-actions button,.cga-page-actions button{background:#374151;color:#f9fafb}.cga-status{border-color:#374151;background:#171717}.cga-actions button{background:#374151;color:#f9fafb}.cga-actions .cga-export{background:#10a37f;color:#fff}.cga-tone-success .cga-status{color:#4ade80}.cga-tone-warning .cga-status{color:#fbbf24}.cga-tone-error .cga-status{color:#f87171}} ");
+(a=>{if(typeof GM_addStyle=="function"){GM_addStyle(a);return}const e=document.createElement("style");e.textContent=a,document.head.append(e)})(" #chatgpt-archive-root{position:relative;z-index:2147483647;display:flex;flex:0 0 auto;align-items:center;color:var(--color-text-tertiary, currentColor);font:13px/1.45 ui-sans-serif,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif}#chatgpt-archive-root[data-docked=false]{display:none}#chatgpt-live-stream-root[data-docked=true]+#chatgpt-archive-root[data-dock-layout=row]{margin-inline-start:-8px}#chatgpt-archive-root button{border:0;border-radius:9px;cursor:pointer;font:inherit}#chatgpt-archive-root button:disabled{cursor:not-allowed;opacity:.45}.cga-launch{position:relative;display:inline-flex;width:36px;height:36px;align-items:center;justify-content:center;padding:0;background:transparent;color:inherit}.cga-launch:hover,.cga-launch:focus-visible{background:var(--token-interactive-bg-secondary-hover, rgb(0 0 0 / .08))}.cga-launch svg{display:block}.cga-launch:after{position:absolute;bottom:calc(100% + 8px);left:50%;z-index:2147483647;padding:5px 8px;border-radius:6px;background:#171717;color:#fff;content:attr(data-tooltip);font-size:12px;line-height:1;opacity:0;pointer-events:none;transform:translate(-50%) translateY(3px);transition:opacity .12s ease,transform .12s ease;white-space:nowrap}.cga-launch:hover:after,.cga-launch:focus-visible:after{opacity:1;transform:translate(-50%) translateY(0)}.cga-panel{position:fixed;inset:auto auto 72px 8px;margin:0;z-index:2147483647;box-sizing:border-box;display:flex;width:min(620px,calc(100vw - 16px));max-height:calc(100vh - 88px);flex-direction:column;padding:16px;overflow-y:auto;overscroll-behavior:contain;border:1px solid #d1d5db;border-radius:14px;background:#fff;color:#1f2937;box-shadow:0 15px 45px #0003}.cga-panel:not(:popover-open){display:none}.cga-panel>*{flex:0 0 auto}.cga-head,.cga-toolbar,.cga-selection-toolbar,.cga-actions{display:flex;align-items:center;gap:8px}.cga-head{justify-content:space-between}.cga-head strong{font-size:15px}.cga-toolbar{flex-wrap:wrap;margin-top:12px;padding:8px 0;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb}.cga-source,.cga-search{min-width:0;padding:6px 8px;border:1px solid #d1d5db;border-radius:7px;background:#fff;color:inherit;font:inherit}.cga-source{max-width:210px}#chatgpt-archive-root .cga-source{-webkit-appearance:auto;-moz-appearance:auto;appearance:auto}.cga-source-loading{display:inline-flex;align-items:center;gap:5px;color:#6b7280;font-size:12px;white-space:nowrap}.cga-source-loading[hidden]{display:none}.cga-spinner{width:13px;height:13px;border:2px solid #d1d5db;border-top-color:#10a37f;border-radius:50%;animation:cga-spin .7s linear infinite}@keyframes cga-spin{to{transform:rotate(360deg)}}.cga-search{flex:1 1 160px}.cga-toolbar-meta{display:flex;flex:1 0 100%;align-items:center;justify-content:space-between;gap:8px}.cga-version{color:#6b7280;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}.cga-search-help{display:flex;flex:1 0 100%;align-items:center;gap:5px;color:#6b7280;font-size:11px}.cga-copy-separator{padding:2px 7px;background:#e5e7eb;color:#111827;font-weight:600;-webkit-user-select:all;user-select:all}.cga-selection-toolbar{flex-wrap:wrap;padding:8px 2px}.cga-selection-toolbar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.cga-selected-count{margin-left:auto;color:#6b7280}.cga-check-updates{padding:4px 8px;background:#e5e7eb;color:#111827}.cga-local-status{color:#6b7280;font-size:11px;white-space:nowrap}.cga-refresh{margin-left:auto;padding:5px 9px;background:#e5e7eb;color:#111827}.cga-list-header,.cga-conversation{display:grid;min-width:0;grid-template-columns:15px minmax(0,1fr) 76px 76px 76px;align-items:center;gap:9px}.cga-list-header{padding:5px 8px;color:#6b7280;font-size:11px}.cga-list-header button{overflow:hidden;padding:2px 0;background:transparent;color:inherit;font-size:inherit;text-align:left;text-overflow:ellipsis;white-space:nowrap}.cga-list-header .cga-sort-active{color:#047857;font-weight:600}.cga-selection-list{min-height:96px;flex:1 1 auto;overflow:auto;overscroll-behavior:contain;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb}.cga-list-message{margin:18px 0;color:#6b7280;text-align:center}.cga-list-error{color:#b91c1c}.cga-conversation{padding:7px 8px;border-radius:8px;cursor:pointer}.cga-conversation:hover{background:#f3f4f6}.cga-conversation-needs-download{background:#fffbeb}.cga-conversation-needs-download:hover{background:#fef3c7}.cga-conversation-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cga-conversation-date{overflow:hidden;color:#6b7280;font-size:10.5px;text-overflow:ellipsis;white-space:nowrap}.cga-conversation-date.cga-date-active{color:#047857}.cga-local-date.cga-local-needs-download{color:#b45309;font-weight:600}#chatgpt-archive-root input[type=checkbox]{width:15px;height:15px;flex:0 0 auto;-webkit-appearance:auto;-moz-appearance:auto;appearance:auto;accent-color:#10a37f}.cga-page-actions{display:flex;justify-content:center;gap:8px;margin-top:10px}.cga-page-actions button{padding:6px 12px;background:#e5e7eb;color:#111827}.cga-page-actions button[hidden]{display:none}.cga-close{width:28px;height:28px;background:transparent;color:inherit;font-size:20px!important}.cga-actions{flex-wrap:wrap;margin:12px 0}.cga-download-attachments{display:inline-flex;align-items:center;gap:6px;margin-right:auto;cursor:pointer}.cga-actions button{padding:7px 10px;background:#e5e7eb;color:#111827}.cga-actions .cga-export{background:#10a37f;color:#fff}.cga-actions .cga-cancel{background:#fee2e2;color:#991b1b}.cga-log-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.cga-log-head strong{font-size:12px}.cga-log-actions{display:flex;gap:6px}.cga-log-actions button{padding:5px 9px;background:#e5e7eb;color:#111827}.cga-status{min-height:110px;max-height:240px;flex:0 1 auto;margin:6px 0 0;padding:10px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;color:inherit;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}.cga-progress{width:100%;margin-top:9px}.cga-tone-success .cga-status{color:#15803d}.cga-tone-warning .cga-status{color:#b45309}.cga-tone-error .cga-status{color:#b91c1c}@media(prefers-color-scheme:dark){.cga-panel{border-color:#4b5563;background:#202123;color:#e5e7eb}.cga-toolbar,.cga-selection-list{border-color:#374151}.cga-source,.cga-search{border-color:#4b5563;background:#202123;color:#e5e7eb}.cga-selected-count,.cga-local-status,.cga-source-loading,.cga-version,.cga-search-help,.cga-list-message,.cga-conversation-date,.cga-list-header{color:#9ca3af}.cga-list-header .cga-sort-active,.cga-conversation-date.cga-date-active{color:#34d399}.cga-list-error{color:#f87171}.cga-conversation:hover{background:#2f3033}.cga-conversation-needs-download{background:#3a3019}.cga-conversation-needs-download:hover{background:#493a19}.cga-local-date.cga-local-needs-download{color:#fbbf24}.cga-refresh,.cga-check-updates,.cga-copy-separator,.cga-log-actions button,.cga-page-actions button{background:#374151;color:#f9fafb}.cga-status{border-color:#374151;background:#171717}.cga-actions button{background:#374151;color:#f9fafb}.cga-actions .cga-export{background:#10a37f;color:#fff}.cga-tone-success .cga-status{color:#4ade80}.cga-tone-warning .cga-status{color:#fbbf24}.cga-tone-error .cga-status{color:#f87171}} ");
 
 (function () {
   'use strict';
@@ -354,7 +354,7 @@
     }
     return response;
   }
-  const version = "0.2.8";
+  const version = "0.2.11";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -770,8 +770,8 @@
       `Conversation ${conversationId2} hybrid current_node conflict across unrelated branches: legacy=${legacyCurrentNode}, current=${currentCurrentNode}`
     );
   }
-  function buildHybridConversationMapping(legacyConversation, currentConversation) {
-    var _a, _b, _c, _d, _e;
+  function buildHybridConversationMapping(legacyConversation, currentConversation, versionPaths = []) {
+    var _a, _b, _c, _d, _e, _f, _g, _h;
     const legacy = conversationMapping(legacyConversation, "legacy response");
     const current = conversationMapping(currentConversation, "current response");
     const legacyRoot = orderedTreeRoot(legacy, "legacy response");
@@ -781,6 +781,7 @@
     const finalChildren = /* @__PURE__ */ new Map();
     const inserted = /* @__PURE__ */ new Set();
     const conflicts = [];
+    const versionParentProjections = /* @__PURE__ */ new Map();
     let expandedLegacyEdges = 0;
     let rootPrefixNodes = 0;
     let sideBranchNodes = 0;
@@ -803,9 +804,44 @@
       const children = childrenFor(parentId);
       if (!children.includes(childId)) children.push(childId);
     };
+    const expansionInVersionOrder = (parentId, childId) => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k, _l, _m;
+      const rawPath = pathFromRoot(current, childId);
+      if (!rawPath) return null;
+      const siblingId = rawPath.slice(0, -1).reverse().find((id) => legacyIds.has(id));
+      if (!siblingId || siblingId === parentId || legacy[siblingId].parent !== legacy[parentId].parent || ((_b2 = (_a2 = legacy[siblingId].message) == null ? void 0 : _a2.author) == null ? void 0 : _b2.role) !== "user" || ((_d2 = (_c2 = legacy[parentId].message) == null ? void 0 : _c2.author) == null ? void 0 : _d2.role) !== "user") return null;
+      const suffix = rawPath.slice(rawPath.indexOf(siblingId) + 1);
+      const wrapperId = suffix[0];
+      const wrapper = (_e2 = current[wrapperId]) == null ? void 0 : _e2.message;
+      if (suffix.length < 2 || ((_f2 = wrapper == null ? void 0 : wrapper.author) == null ? void 0 : _f2.role) !== "system" || ((_g2 = wrapper.metadata) == null ? void 0 : _g2.is_visually_hidden_from_conversation) !== true || wrapper.metadata.parent_id !== siblingId) return null;
+      const activeTip = currentConversation.current_node;
+      if (((_h2 = currentConversation.messages) == null ? void 0 : _h2.some((message) => message.id === wrapperId)) || activeTip && pathFromAncestor(current, wrapperId, activeTip)) return null;
+      let predecessorId;
+      let hasCompleteSegment = false;
+      for (const { messages } of versionPaths) {
+        for (const [index, message] of messages.entries()) {
+          if (message.id !== wrapperId) continue;
+          const before = messages[index - 1];
+          const beforeId = before == null ? void 0 : before.id;
+          if (((_i = message.metadata) == null ? void 0 : _i.parent_id) !== siblingId || ((_j = messages[index - 2]) == null ? void 0 : _j.id) !== parentId || !beforeId || legacyIds.has(beforeId) || ((_k = before.author) == null ? void 0 : _k.role) !== "system" || ((_l = before.metadata) == null ? void 0 : _l.is_visually_hidden_from_conversation) !== true || before.metadata.parent_id !== parentId || ((_m = current[beforeId]) == null ? void 0 : _m.parent) !== parentId || predecessorId && predecessorId !== beforeId) return null;
+          predecessorId = beforeId;
+          if (suffix.every((id, offset) => {
+            var _a3;
+            return ((_a3 = messages[index + offset]) == null ? void 0 : _a3.id) === id;
+          })) hasCompleteSegment = true;
+        }
+      }
+      if (!predecessorId || !hasCompleteSegment) return null;
+      versionParentProjections.set(wrapperId, {
+        message_id: wrapperId,
+        source_parent_id: siblingId,
+        archive_parent_id: predecessorId
+      });
+      return [parentId, predecessorId, ...suffix];
+    };
     const expansionPath = (parentId, childId) => {
       if (current[parentId] && current[childId]) {
-        const path = pathFromAncestor(current, parentId, childId);
+        const path = pathFromAncestor(current, parentId, childId) ?? expansionInVersionOrder(parentId, childId);
         if (!path) {
           throw new Error(
             `Conversation hybrid topology conflict: legacy edge ${parentId} -> ${childId} is not an ancestor path in current data`
@@ -866,6 +902,15 @@
       );
     }
     const currentOnly = [...currentIds].filter((id) => !legacyIds.has(id));
+    if (legacyIds.size === 1 && legacy[legacyRoot].message == null && currentIds.size === 1 && currentOnly.length === 1) {
+      const id = currentOnly[0];
+      const node = current[id];
+      if (node.parent === null && ((_d = (_c = node.message) == null ? void 0 : _c.author) == null ? void 0 : _d.role) === "system" && ((_e = node.message.metadata) == null ? void 0 : _e.is_visually_hidden_from_conversation) === true && node.message.metadata.parent_id == null) {
+        connect(legacyRoot, id);
+        inserted.add(id);
+        rootPrefixNodes += 1;
+      }
+    }
     let unplaced = currentOnly.filter((id) => !inserted.has(id));
     const reachesLegacyMemo = /* @__PURE__ */ new Map();
     const reachesLegacy = (id, visiting = /* @__PURE__ */ new Set()) => {
@@ -885,7 +930,7 @@
     while (sideCandidates.size > 0 && progress) {
       progress = false;
       for (const id of [...sideCandidates]) {
-        const parentId = (_c = current[id]) == null ? void 0 : _c.parent;
+        const parentId = (_f = current[id]) == null ? void 0 : _f.parent;
         if (!parentId || !finalParents.has(parentId)) continue;
         connect(parentId, id);
         inserted.add(id);
@@ -924,13 +969,13 @@
       const id = walkStack.pop();
       if (seen.has(id)) throw new Error(`Conversation hybrid mapping contains a cycle at ${id}`);
       seen.add(id);
-      for (const childId of ((_d = mapping[id]) == null ? void 0 : _d.children) ?? []) walkStack.push(childId);
+      for (const childId of ((_g = mapping[id]) == null ? void 0 : _g.children) ?? []) walkStack.push(childId);
     }
     if (seen.size !== unionIds.length) {
       throw new Error(`Conversation hybrid mapping left ${unionIds.length - seen.size} nodes unreachable`);
     }
     for (const id of legacyIds) {
-      const expected = ((_e = legacy[id]) == null ? void 0 : _e.children) ?? [];
+      const expected = ((_h = legacy[id]) == null ? void 0 : _h.children) ?? [];
       const actual = compressChildrenToLegacy(mapping, legacyIds, id);
       if (JSON.stringify(actual) !== JSON.stringify(expected)) {
         throw new Error(
@@ -945,6 +990,7 @@
       rootPrefixNodes,
       sideBranchNodes,
       legacyRoundtripVerified: true,
+      versionParentProjections: [...versionParentProjections.values()],
       conflicts
     };
   }
@@ -1184,13 +1230,20 @@
     appendReconvergentWarnings(warnings, conversationId2, rebuilt.reconvergentMessageIds);
     const current = rebuilt.conversation;
     const legacyConversation = { ...legacy, id: legacy.id || conversationId2 };
-    const hybrid = buildHybridConversationMapping(legacyConversation, current);
+    const hybrid = buildHybridConversationMapping(legacyConversation, current, versionPaths);
     const currentNode = resolveMergedCurrentNode(
       conversationId2,
       hybrid.mapping,
       legacyConversation.current_node,
       current.current_node
     );
+    for (const projection of hybrid.versionParentProjections) {
+      warnings.push({
+        code: "version_parent_projection",
+        message_id: projection.message_id,
+        message: `Conversation ${conversationId2} hidden system node ${projection.message_id} has parent_id ${projection.source_parent_id}; the history node follows versions order under ${projection.archive_parent_id}`
+      });
+    }
     for (const conflict of hybrid.conflicts) {
       warnings.push({
         code: "content_conflict",
@@ -1218,7 +1271,8 @@
         root_prefix_nodes: hybrid.rootPrefixNodes,
         side_branch_nodes: hybrid.sideBranchNodes,
         unplaced_current_nodes: 0,
-        topology_conflicts: 0,
+        topology_conflicts: hybrid.versionParentProjections.length,
+        ...hybrid.versionParentProjections.length > 0 ? { version_parent_projections: hybrid.versionParentProjections } : {},
         legacy_roundtrip_verified: hybrid.legacyRoundtripVerified,
         current_branch_messages: rebuilt.currentBranchMessages,
         version_anchors: anchors.total,
@@ -3144,8 +3198,9 @@ ${reference.kind}`;
     }
   }
   const DOCKED_ROOT_IDS = /* @__PURE__ */ new Set([ROOT_ID, "chatgpt-live-stream-root"]);
+  const NAVIGATION_RAIL = "[data-app-navigation-rail]";
   function dockPoint() {
-    return trailingButtonDockPoint() ?? sidebarFooterDockPoint();
+    return trailingButtonDockPoint() ?? sidebarFooterDockPoint() ?? railFooterDockPoint();
   }
   function trailingButtonDockPoint() {
     const profiles = document.querySelectorAll(
@@ -3155,8 +3210,8 @@ ${reference.kind}`;
       const rightAction = profile.querySelector("[data-trailing-button]") ?? profile.querySelector(
         'button[aria-label="下载应用"], button[aria-label="Download app"]'
       );
-      if (rightAction == null ? void 0 : rightAction.parentElement) {
-        return { container: rightAction.parentElement, anchor: rightAction };
+      if ((rightAction == null ? void 0 : rightAction.parentElement) && !rightAction.closest("[inert]") && rightAction.getClientRects().length > 0) {
+        return { container: rightAction.parentElement, anchor: rightAction, layout: "row" };
       }
     }
     return null;
@@ -3172,16 +3227,35 @@ ${reference.kind}`;
       if (others.length === 0) continue;
       let anchor = block.nextElementSibling;
       while (anchor && DOCKED_ROOT_IDS.has(anchor.id)) anchor = anchor.nextElementSibling;
-      return { container: row, anchor };
+      return { container: row, anchor, layout: "row" };
     }
     return null;
   }
-  function sidebarProfileButton() {
+  function railFooterDockPoint() {
+    const profile = sidebarProfileButton(true);
+    if (!profile) return null;
+    const rail = profile.closest(NAVIGATION_RAIL);
+    let block = profile;
+    for (let stack = block.parentElement; stack && stack !== rail; block = stack, stack = stack.parentElement) {
+      const style = getComputedStyle(stack);
+      if (!style.display.endsWith("flex") || style.flexDirection !== "column") continue;
+      let anchor = block;
+      for (let previous = block.previousElementSibling; previous; previous = previous.previousElementSibling) {
+        if (DOCKED_ROOT_IDS.has(previous.id) || previous.getClientRects().length === 0) continue;
+        anchor = previous;
+        break;
+      }
+      return { container: stack, anchor, layout: "column" };
+    }
+    return null;
+  }
+  function sidebarProfileButton(onRail = false) {
+    const area = onRail ? NAVIGATION_RAIL : "#app-shell-sidebar";
     const buttons = document.querySelectorAll(
-      '#app-shell-sidebar button[aria-label*="个人资料"], #app-shell-sidebar button[aria-label*="profile" i]'
+      `${area} button:is([aria-label*="个人资料"], [aria-label*="profile" i])`
     );
     for (const button of buttons) {
-      if (button.closest("[data-app-navigation-rail], [inert]")) continue;
+      if (Boolean(button.closest(NAVIGATION_RAIL)) !== onRail || button.closest("[inert]")) continue;
       if (button.getClientRects().length === 0) continue;
       return button;
     }
@@ -3199,6 +3273,7 @@ ${reference.kind}`;
       point.container.insertBefore(root, point.anchor);
       if (reopen) panel == null ? void 0 : panel.showPopover();
     }
+    root.dataset.dockLayout = point.layout;
     root.dataset.docked = "true";
   }
   function listIds(items) {
@@ -3851,7 +3926,7 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
           }
         });
         const hasErrors = summary.failedConversations > 0 || summary.failedMerges > 0 || summary.failedProjects > 0 || summary.failedAssets > 0 || summary.unresolvedAssets > 0;
-        const hasWarnings = summary.incompleteProjects > 0 || summary.mergeWarnings > 0 || summary.incompleteSources > 0;
+        const hasWarnings = summary.incompleteProjects > 0 || summary.mergeWarnings > 0 || summary.incompleteSources > 0 || summary.unavailableAssets > 0;
         appendAudit("archive.complete", {
           runId: activeRunId,
           summary: summaryText(summary)
