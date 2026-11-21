@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.11
+// @version      0.2.12
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -354,7 +354,7 @@
     }
     return response;
   }
-  const version = "0.2.11";
+  const version = "0.2.12";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -3175,6 +3175,8 @@ ${reference.kind}`;
     return index;
   }
   const ROOT_ID = "chatgpt-archive-root";
+  const SIDEBAR_ID = "app-shell-sidebar";
+  const SIDEBAR_POPOVER_ID = "browser-sidebar-popover";
   const ARCHIVED_SOURCE = "archived";
   const DOWNLOAD_ATTACHMENTS_KEY = "chatgpt-archive:download-attachments";
   const REMOVED_API_MODE_KEY = "chatgpt-archive:conversation-api-v2";
@@ -3220,7 +3222,7 @@ ${reference.kind}`;
     const profile = sidebarProfileButton();
     if (!profile) return null;
     let block = profile;
-    for (let row = block.parentElement; row && row.id !== "app-shell-sidebar"; block = row, row = row.parentElement) {
+    for (let row = block.parentElement; row && row.id !== SIDEBAR_ID; block = row, row = row.parentElement) {
       const style = getComputedStyle(row);
       if (!style.display.endsWith("flex") || !style.flexDirection.startsWith("row")) continue;
       const others = Array.from(row.children).filter((child) => child !== block && !DOCKED_ROOT_IDS.has(child.id));
@@ -3250,7 +3252,7 @@ ${reference.kind}`;
     return null;
   }
   function sidebarProfileButton(onRail = false) {
-    const area = onRail ? NAVIGATION_RAIL : "#app-shell-sidebar";
+    const area = onRail ? NAVIGATION_RAIL : `#${SIDEBAR_ID}`;
     const buttons = document.querySelectorAll(
       `${area} button:is([aria-label*="个人资料"], [aria-label*="profile" i])`
     );
@@ -3264,7 +3266,7 @@ ${reference.kind}`;
   function dockUi(root) {
     const point = dockPoint();
     if (!point) {
-      root.dataset.docked = "false";
+      if (root.dataset.docked !== "false") root.dataset.docked = "false";
       return;
     }
     if (root.parentElement !== point.container || root.nextElementSibling !== point.anchor) {
@@ -3273,8 +3275,62 @@ ${reference.kind}`;
       point.container.insertBefore(root, point.anchor);
       if (reopen) panel == null ? void 0 : panel.showPopover();
     }
-    root.dataset.dockLayout = point.layout;
-    root.dataset.docked = "true";
+    if (root.dataset.dockLayout !== point.layout) root.dataset.dockLayout = point.layout;
+    if (root.dataset.docked !== "true") root.dataset.docked = "true";
+  }
+  function startUi() {
+    const root = mountUi();
+    const findSidebarHosts = () => [document.getElementById(SIDEBAR_ID), document.getElementById(SIDEBAR_POPOVER_ID)].filter((host) => host !== null);
+    let hosts = findSidebarHosts();
+    let framePending = false;
+    const requestDock = () => {
+      if (framePending) return;
+      framePending = true;
+      window.requestAnimationFrame(() => {
+        framePending = false;
+        observer.disconnect();
+        mountUi(root);
+        watchSidebar();
+      });
+    };
+    const observer = new MutationObserver((records) => {
+      if (records.some(({ target }) => !root.contains(target))) requestDock();
+    });
+    const placementChanges = {
+      childList: true,
+      attributes: true,
+      attributeFilter: [
+        "aria-hidden",
+        "aria-label",
+        "class",
+        "data-app-navigation-rail",
+        "data-state",
+        "data-testid",
+        "data-trailing-button",
+        "hidden",
+        "inert",
+        "style"
+      ]
+    };
+    function watchSidebar() {
+      const footer = root.dataset.docked === "true" ? root.parentElement : null;
+      for (const host of hosts) {
+        if (!host.contains(footer)) observer.observe(host, { ...placementChanges, subtree: true });
+      }
+      if (!footer) return;
+      observer.observe(footer, { ...placementChanges, subtree: true });
+      for (let wrapper = footer.parentElement; wrapper && wrapper !== document.body; wrapper = wrapper.parentElement) {
+        observer.observe(wrapper, placementChanges);
+      }
+    }
+    watchSidebar();
+    window.setInterval(() => {
+      const currentHosts = findSidebarHosts();
+      const hostsChanged = currentHosts.length !== hosts.length || currentHosts.some((host, index) => host !== hosts[index]);
+      hosts = currentHosts;
+      if (hostsChanged || !root.isConnected || hosts.length === 0 && root.dataset.docked !== "true") requestDock();
+    }, 1500);
+    window.addEventListener("resize", requestDock);
   }
   function listIds(items) {
     return items.map((item) => {
@@ -3341,11 +3397,11 @@ ${reference.kind}`;
     const day = String(date.getDate()).padStart(2, "0");
     return `${year}-${month}-${day}`;
   }
-  function mountUi() {
-    const existing = document.getElementById(ROOT_ID);
+  function mountUi(existing = document.getElementById(ROOT_ID)) {
     if (existing) {
+      if (!existing.isConnected) document.body.append(existing);
       dockUi(existing);
-      return;
+      return existing;
     }
     const root = document.createElement("div");
     root.id = ROOT_ID;
@@ -3356,6 +3412,24 @@ ${reference.kind}`;
                 <path d="M9.952 4.604H7.776q-1.92 0-2.88 1.024-.96.96-.96 2.88v.896h3.776v7.68H.032V8.188q0-2.304.896-3.968.895-1.728 2.56-2.624Q5.216.7 7.52.7h2.432zm13.12 0h-2.176q-1.92 0-2.88 1.024-.96.96-.96 2.88v.896h3.776v7.68h-7.68V8.188q0-2.304.896-3.968.895-1.728 2.56-2.624Q18.336.7 20.64.7h2.432z"/>
             </svg>
         </button>
+    `;
+    document.body.append(root);
+    dockUi(root);
+    for (const eventName of ["click", "pointerdown", "keydown"]) {
+      root.addEventListener(eventName, (event) => {
+        event.stopPropagation();
+      });
+    }
+    const launch = root.querySelector(".cga-launch");
+    let togglePanel;
+    launch.addEventListener("click", () => {
+      togglePanel ?? (togglePanel = mountPanel(root));
+      togglePanel();
+    });
+    return root;
+  }
+  function mountPanel(root) {
+    root.insertAdjacentHTML("beforeend", `
         <div class="cga-panel" popover="manual">
             <div class="cga-head">
                 <strong>ChatGPT Archive</strong>
@@ -3363,7 +3437,7 @@ ${reference.kind}`;
             </div>
             <div class="cga-toolbar">
                 <select class="cga-source" aria-label="对话来源">
-                    <option value="all">全部对话</option>
+                    <option value="all" selected>全部对话</option>
                     <option value="archived">归档对话</option>
                 </select>
                 <span class="cga-source-loading" role="status" hidden><span class="cga-spinner" aria-hidden="true"></span>加载中</span>
@@ -3413,15 +3487,7 @@ ${reference.kind}`;
             <pre class="cga-status" role="log" aria-live="polite" aria-label="运行日志">尚未开始</pre>
             <progress class="cga-progress" max="1" value="0"></progress>
         </div>
-    `;
-    document.body.append(root);
-    dockUi(root);
-    for (const eventName of ["click", "pointerdown", "keydown"]) {
-      root.addEventListener(eventName, (event) => {
-        event.stopPropagation();
-      });
-    }
-    const launch = root.querySelector(".cga-launch");
+    `);
     const panel = root.querySelector(".cga-panel");
     const close = root.querySelector(".cga-close");
     const source = root.querySelector(".cga-source");
@@ -3953,11 +4019,6 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
         setRunning(false);
       }
     };
-    launch.addEventListener("click", () => {
-      const opening = !panel.matches(":popover-open");
-      panel.togglePopover(opening);
-      if (opening) void initializeSources();
-    });
     close.addEventListener("click", () => {
       panel.hidePopover();
     });
@@ -4043,8 +4104,12 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
     });
     cancel.addEventListener("click", () => controller == null ? void 0 : controller.abort());
     setRunning(false);
+    return () => {
+      const opening = !panel.matches(":popover-open");
+      panel.togglePopover(opening);
+      if (opening) void initializeSources();
+    };
   }
-  mountUi();
-  window.setInterval(mountUi, 1500);
+  startUi();
 
 })();
