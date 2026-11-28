@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.12
+// @version      0.2.13
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -354,7 +354,7 @@
     }
     return response;
   }
-  const version = "0.2.12";
+  const version = "0.2.13";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -2571,6 +2571,57 @@ ${reference.kind}`;
     await Promise.all(runners);
     return results;
   }
+  const warningDetails = {
+    legacy_missing: {
+      disposition: "retry",
+      reason: "旧版分支树未取得，历史由新版消息和版本路径重建，旧版分支顺序尚未交叉核对。",
+      action: "稍后重新导出这条对话。若持续失败，保留来源 JSON 和日志排查接口错误。"
+    },
+    current_missing: {
+      disposition: "retry",
+      reason: "新版消息未取得，历史仅使用旧版分支树，新版隐藏消息及版本路径尚未核对。",
+      action: "稍后重新导出这条对话。若持续失败，保留来源 JSON 和日志排查接口错误。"
+    },
+    content_conflict: {
+      disposition: "review",
+      reason: "同一条消息在两个接口中有不同的非空正文。历史采用旧版接口正文，两份原文均已保存在来源 JSON。",
+      action: "按消息 ID 在来源 JSON 中比较两份正文，确认历史采用的正文是否符合需要。重下可能仍有同样分歧。"
+    },
+    reconvergent_path: {
+      disposition: "review",
+      reason: "多条版本路径共用同一条消息，历史树保留其中一个父节点，其他连接保存在来源 JSON。",
+      action: "按消息 ID 检查来源 JSON 中的版本路径，确认是否接受历史树采用的连接。"
+    }
+  };
+  function describeMergeNotices(merged, sourcesComplete) {
+    const { conversation } = merged;
+    const info = conversation._archive_export;
+    return merged.warnings.map((warning) => {
+      var _a, _b, _c, _d, _e;
+      if (warning.code !== "version_parent_projection") {
+        return { ...warning, ...warningDetails[warning.code] };
+      }
+      const projection = (_a = info == null ? void 0 : info.version_parent_projections) == null ? void 0 : _a.find((item) => item.message_id === warning.message_id);
+      const node = warning.message_id ? (_b = conversation.mapping) == null ? void 0 : _b[warning.message_id] : void 0;
+      const verified = sourcesComplete && (info == null ? void 0 : info.sources_complete) === true && info.source_schema === "hybrid_legacy_topology_paginated_nodes" && info.legacy_roundtrip_verified === true && info.unplaced_current_nodes === 0 && info.hybrid_mapping_nodes === Object.keys(conversation.mapping ?? {}).length && projection && (node == null ? void 0 : node.parent) === projection.archive_parent_id && ((_d = (_c = node.message) == null ? void 0 : _c.author) == null ? void 0 : _d.role) === "system" && ((_e = node.message.metadata) == null ? void 0 : _e.is_visually_hidden_from_conversation) === true && node.message.metadata.parent_id === projection.source_parent_id;
+      if (verified) {
+        return {
+          ...warning,
+          disposition: "resolved",
+          reason: "历史分支中隐藏系统消息的原始父节点与版本路径顺序不一致，已按旧版分支树和版本顺序放置。",
+          validation: `本次返回的 ${info.hybrid_mapping_nodes} 个节点均已放入历史，旧版分支顺序校验通过，当前分支未受此调整影响，原始父指针已保留。`,
+          action: "无需处理，此项差异已校验并保留记录。"
+        };
+      }
+      return {
+        ...warning,
+        disposition: sourcesComplete ? "review" : "retry",
+        reason: "隐藏系统消息的原始父节点与版本路径顺序不一致。",
+        validation: sourcesComplete ? "缺少可确认此项差异已妥善处理的完整校验记录。" : "本次来源抓取不全，尚不能完整核对此项差异。",
+        action: sourcesComplete ? "保留来源 JSON 和日志，检查此消息的父节点及版本顺序。" : "稍后重新导出这条对话，确认来源抓取完整后再检查此提示。"
+      };
+    });
+  }
   const MANIFEST_VERSION = 3;
   const ATTACHMENT_CONCURRENCY = 2;
   function conversationIdentity(record, document2) {
@@ -2713,6 +2764,7 @@ ${reference.kind}`;
       mergedConversations: 0,
       failedMerges: 0,
       mergeWarnings: 0,
+      mergeReports: [],
       contentConflicts: 0,
       downloaded: 0,
       existing: 0,
@@ -2834,7 +2886,8 @@ ${reference.kind}`;
           total: records.length,
           title,
           detail: `来源已写入 ${sourcesName}` + (sources.complete ? "" : ` · 缺 ${sources.failures.length} 个响应`),
-          conversationId: record.item.id
+          conversationId: record.item.id,
+          sourceFailures: sources.failures
         });
         if (!sources.complete) {
           summary.incompleteSources += 1;
@@ -2865,13 +2918,24 @@ ${reference.kind}`;
         await writeJson(folder, historyName, conversation);
         summary.mergedConversations += 1;
         summary.mergeWarnings += merged.warnings.length;
+        const merge = {
+          sourcesFile: sourcesName,
+          historyFile: historyName,
+          notices: describeMergeNotices(merged, sources.complete)
+        };
+        if (merge.notices.length > 0) {
+          summary.mergeReports.push({ ...merge, conversationId: record.item.id, title });
+        }
+        const resolved = merge.notices.filter((notice) => notice.disposition === "resolved").length;
+        const pending = merge.notices.length - resolved;
         onProgress == null ? void 0 : onProgress({
           phase: "merge",
           current: index + 1,
           total: records.length,
           title,
-          detail: `已合并 ${historyName}` + (merged.warnings.length > 0 ? ` · ${merged.warnings.length} 条合并告警` : ""),
-          conversationId: record.item.id
+          detail: `已合并 ${historyName}` + (resolved > 0 ? ` · 已处理提示 ${resolved} 条` : "") + (pending > 0 ? ` · 需要检查或重试 ${pending} 条` : ""),
+          conversationId: record.item.id,
+          merge
         });
         if (merged.conflicts.length > 0) {
           summary.contentConflicts += merged.conflicts.length;
@@ -3178,6 +3242,7 @@ ${reference.kind}`;
   const SIDEBAR_ID = "app-shell-sidebar";
   const SIDEBAR_POPOVER_ID = "browser-sidebar-popover";
   const ARCHIVED_SOURCE = "archived";
+  const MERGE_NOTICE_LABELS = { resolved: "已处理", retry: "需要重试", review: "需要检查" };
   const DOWNLOAD_ATTACHMENTS_KEY = "chatgpt-archive:download-attachments";
   const REMOVED_API_MODE_KEY = "chatgpt-archive:conversation-api-v2";
   function forgetConversationApiMode() {
@@ -3339,13 +3404,15 @@ ${reference.kind}`;
     }).join("\n");
   }
   function summaryText(summary) {
+    const notices = summary.mergeReports.flatMap((report) => report.notices);
+    const resolved = notices.filter((notice) => notice.disposition === "resolved").length;
     const lines = [
       `对话  完整 ${summary.completeConversations} · 未完成 ${summary.failedConversations} · 已处理 ${summary.processedConversations}/${summary.conversations}`,
       // Three separate numbers on purpose: "the API never handed the data over",
       // "the merger could not build a history out of it" and "the merger built
       // one but flagged something" are different problems.
       `来源  已写入 ${summary.sourcesWritten} · 抓取不全 ${summary.incompleteSources}`,
-      `合并  成功 ${summary.mergedConversations} · 失败 ${summary.failedMerges} · 告警 ${summary.mergeWarnings} · 正文分歧 ${summary.contentConflicts}`,
+      `合并  成功 ${summary.mergedConversations} · 失败 ${summary.failedMerges} · 已处理提示 ${resolved} · 待检查 ${summary.mergeWarnings - resolved} · 正文分歧 ${summary.contentConflicts}`,
       `附件  下载 ${summary.downloaded} · 已存在 ${summary.existing} · 主动跳过 ${summary.skippedAssets} · 下载失败 ${summary.failedAssets} · 服务端受限 ${summary.unavailableAssets} · 无法解析 ${summary.unresolvedAssets} · 仅引用 ${summary.referenceOnlyAssets}`,
       `Project  处理 ${summary.projects} · 未完成 ${summary.failedProjects} · Sources 未抓取 ${summary.incompleteProjects}`
     ];
@@ -3362,14 +3429,16 @@ ${reference.kind}`;
       lines.push(
         "",
         `来源没抓全的对话 (${summary.incompleteSourceConversationIds.length})：`,
-        summary.incompleteSourceConversationIds.map((item) => `${item.id}  ${item.title}  ${item.reason}`).join("\n")
+        summary.incompleteSourceConversationIds.map((item) => `${item.id}  ${item.title}  ${item.reason}`).join("\n"),
+        "处理建议  稍后重新导出这些对话。如仍失败，保留来源 JSON 和日志排查接口错误。"
       );
     }
     if (summary.failedMergeConversationIds.length) {
       lines.push(
         "",
         `合并失败的对话 (${summary.failedMergeConversationIds.length})，来源 JSON 已保留：`,
-        summary.failedMergeConversationIds.map((item) => `${item.id}  ${item.title}  ${item.error}`).join("\n")
+        summary.failedMergeConversationIds.map((item) => `${item.id}  ${item.title}  ${item.error}`).join("\n"),
+        "处理建议  保留来源 JSON 和日志，排查合并错误后用已保存的来源重新合并。"
       );
     }
     if (summary.conflictConversationIds.length) {
@@ -3378,6 +3447,22 @@ ${reference.kind}`;
         `两个接口正文不一致的对话 (${summary.conflictConversationIds.length})，两份原文都在 sources 里：`,
         summary.conflictConversationIds.map((item) => `${item.id}  ${item.title}  ${item.count} 条`).join("\n")
       );
+    }
+    for (const report of summary.mergeReports) {
+      lines.push(
+        "",
+        `合并提示  ${report.conversationId}  ${report.title}`,
+        `来源文件  ${report.sourcesFile}`,
+        `历史文件  ${report.historyFile}`
+      );
+      for (const notice of report.notices) {
+        lines.push(
+          `${MERGE_NOTICE_LABELS[notice.disposition]}  ${notice.code}${notice.message_id ? `  消息 ${notice.message_id}` : ""}`,
+          `原因  ${notice.reason}`
+        );
+        if (notice.validation) lines.push(`校验  ${notice.validation}`);
+        lines.push(`处理建议  ${notice.action}`);
+      }
     }
     if (summary.failedProjectIds.length) {
       lines.push("", `未完成 Project (${summary.failedProjectIds.length})：`, listIds(summary.failedProjectIds));
@@ -3897,6 +3982,7 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
     };
     let lastConversationIndex = -1;
     const update = (value) => {
+      var _a, _b, _c;
       const total = Math.max(value.total, 1);
       progress.max = total;
       progress.value = value.current;
@@ -3923,6 +4009,18 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
           title: value.title,
           detail: value.detail
         });
+        for (const failure of value.sourceFailures ?? []) {
+          appendAudit("archive.sources.incomplete", {
+            runId: activeRunId,
+            conversationId: value.conversationId,
+            title: value.title,
+            source: failure.source,
+            endpoint: failure.endpoint,
+            status: failure.status,
+            reason: failure.message,
+            action: failure.status === 429 ? "等待限流解除后，重新导出本条及本轮尚未处理的对话。" : "稍后重新导出这条对话。若持续失败，保留来源 JSON 和日志排查接口错误。"
+          }, "WARN");
+        }
         return;
       }
       if (value.phase === "merge") {
@@ -3932,6 +4030,22 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
           title: value.title,
           detail: value.detail
         });
+        for (const notice of ((_a = value.merge) == null ? void 0 : _a.notices) ?? []) {
+          appendAudit("archive.merge.notice", {
+            runId: activeRunId,
+            conversationId: value.conversationId,
+            title: value.title,
+            code: notice.code,
+            messageId: notice.message_id,
+            disposition: MERGE_NOTICE_LABELS[notice.disposition],
+            reason: notice.reason,
+            validation: notice.validation,
+            action: notice.action,
+            sourcesFile: (_b = value.merge) == null ? void 0 : _b.sourcesFile,
+            historyFile: (_c = value.merge) == null ? void 0 : _c.historyFile,
+            detail: notice.message
+          }, notice.disposition === "resolved" ? "INFO" : "WARN");
+        }
         return;
       }
       if (value.phase === "conversation") {
@@ -3986,13 +4100,14 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
               runId: activeRunId,
               conversationId: itemError.conversationId,
               title: itemError.title,
-              message: itemError.error
+              message: itemError.error,
+              action: "保留已保存的来源 JSON 和本日志，根据错误原因排查后再处理这条对话。"
             }, "ERROR");
             setStatusTone("error");
           }
         });
-        const hasErrors = summary.failedConversations > 0 || summary.failedMerges > 0 || summary.failedProjects > 0 || summary.failedAssets > 0 || summary.unresolvedAssets > 0;
-        const hasWarnings = summary.incompleteProjects > 0 || summary.mergeWarnings > 0 || summary.incompleteSources > 0 || summary.unavailableAssets > 0;
+        const hasErrors = summary.errors.length > 0 || summary.failedMerges > 0 || summary.failedProjects > 0 || summary.failedAssets > 0 || summary.unresolvedAssets > 0;
+        const hasWarnings = summary.incompleteProjects > 0 || summary.mergeReports.some((report) => report.notices.some((notice) => notice.disposition !== "resolved")) || summary.contentConflicts > 0 || summary.incompleteSources > 0 || summary.unavailableAssets > 0;
         appendAudit("archive.complete", {
           runId: activeRunId,
           summary: summaryText(summary)
