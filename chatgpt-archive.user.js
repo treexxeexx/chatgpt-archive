@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.13
+// @version      0.2.14
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -354,7 +354,7 @@
     }
     return response;
   }
-  const version = "0.2.13";
+  const version = "0.2.14";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -670,6 +670,41 @@
     if (isElidedForm(a, b)) return "right";
     return null;
   }
+  function isJsonProjection(partial, full) {
+    if (Array.isArray(partial)) {
+      return Array.isArray(full) && partial.length === full.length && partial.every((value, index) => isJsonProjection(value, full[index]));
+    }
+    if (partial && typeof partial === "object") {
+      if (!full || typeof full !== "object" || Array.isArray(full)) return false;
+      return Object.entries(partial).every(
+        ([key, value]) => Object.hasOwn(full, key) && isJsonProjection(value, full[key])
+      );
+    }
+    if (typeof partial === "number" && Number.isInteger(partial) && !Number.isSafeInteger(partial)) return false;
+    return partial === full;
+  }
+  function fullerFileSearchContent(legacy, current) {
+    const parse = (message) => {
+      var _a;
+      const content = message.content;
+      if (((_a = message.author) == null ? void 0 : _a.role) !== "tool" || (content == null ? void 0 : content.content_type) !== "code" || content.language !== "json" || typeof content.text !== "string") return null;
+      try {
+        const value = JSON.parse(content.text);
+        if ((value == null ? void 0 : value.api_tool_source) !== "files/search" || !Array.isArray(value.results) || value.results.length === 0 || !value.results.every(
+          (result) => typeof (result == null ? void 0 : result.file_id) === "string" && result.file_id.length > 0
+        )) return null;
+        return value;
+      } catch {
+        return null;
+      }
+    };
+    const left = parse(legacy);
+    const right = parse(current);
+    if (!left || !right) return null;
+    if (isJsonProjection(left, right)) return current.content;
+    if (isJsonProjection(right, left)) return legacy.content;
+    return null;
+  }
   function fullerEndpointContent(legacy, current) {
     if (!legacy || !current || typeof legacy !== "object" || typeof current !== "object") return null;
     const left = legacy;
@@ -714,7 +749,7 @@
           const currentEmpty = isEmptyMergeContent(current.content);
           if (legacyEmpty !== currentEmpty) preferredContent = legacyEmpty ? current.content : legacy.content;
           else {
-            const fuller = fullerEndpointContent(legacy.content, current.content);
+            const fuller = fullerFileSearchContent(legacy, current) ?? fullerEndpointContent(legacy.content, current.content);
             if (fuller) preferredContent = fuller;
             else {
               preferredContent = legacy.content;
@@ -1799,6 +1834,13 @@ ${reference.kind}`;
         asset.aliasSet.add(id);
         aliasToKey.set(id, asset.key);
         aliasToKey.set(`file:${id}`, asset.key);
+      }
+      for (const url of [attachment.download_url, attachment.url]) {
+        if (typeof url !== "string" || !isFirstPartyFileUrl(url)) continue;
+        const urlKey = `url:${hashText(url)}`;
+        const existing = assets.get(aliasToKey.get(urlKey) ?? urlKey);
+        if (existing && existing !== asset) mergeAsset(asset, existing);
+        aliasToKey.set(urlKey, asset.key);
       }
       const rawName = typeof attachment.name === "string" ? attachment.name : "";
       const sandboxMatch = rawName.match(/\/mnt\/data\/[^?#]+/);
