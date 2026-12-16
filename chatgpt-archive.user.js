@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.14
+// @version      0.2.15
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -354,7 +354,7 @@
     }
     return response;
   }
-  const version = "0.2.14";
+  const version = "0.2.15";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -839,8 +839,39 @@
       const children = childrenFor(parentId);
       if (!children.includes(childId)) children.push(childId);
     };
+    const onActiveBranch = (id) => {
+      var _a2;
+      const tip = currentConversation.current_node;
+      return !!((_a2 = currentConversation.messages) == null ? void 0 : _a2.some((message) => message.id === id)) || !!(tip && pathFromAncestor(current, id, tip));
+    };
+    const replyAfterRecap = (recapId, replyId) => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2;
+      const toolId = legacy[recapId].parent;
+      const reply = current[replyId].message;
+      if (!toolId || ((_b2 = (_a2 = legacy[toolId].message) == null ? void 0 : _a2.author) == null ? void 0 : _b2.role) !== "tool" || ((_d2 = (_c2 = current[recapId].message) == null ? void 0 : _c2.content) == null ? void 0 : _d2.content_type) !== "reasoning_recap" || ((_e2 = reply == null ? void 0 : reply.author) == null ? void 0 : _e2.role) !== "assistant" || ((_f2 = reply.content) == null ? void 0 : _f2.content_type) !== "text" || ((_g2 = reply.metadata) == null ? void 0 : _g2.parent_id) !== toolId || onActiveBranch(replyId)) return null;
+      const segment = pathFromAncestor(current, toolId, recapId);
+      if (!segment) return null;
+      let found = false;
+      for (const { messages } of versionPaths) {
+        for (const [index, message] of messages.entries()) {
+          if (message.id !== replyId) continue;
+          if (((_h2 = message.metadata) == null ? void 0 : _h2.parent_id) !== toolId || !segment.every((id, offset) => {
+            var _a3;
+            return ((_a3 = messages[index - segment.length + offset]) == null ? void 0 : _a3.id) === id;
+          })) return null;
+          found = true;
+        }
+      }
+      if (!found) return null;
+      versionParentProjections.set(replyId, {
+        message_id: replyId,
+        source_parent_id: toolId,
+        archive_parent_id: recapId
+      });
+      return [recapId, replyId];
+    };
     const expansionInVersionOrder = (parentId, childId) => {
-      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k, _l, _m;
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k, _l;
       const rawPath = pathFromRoot(current, childId);
       if (!rawPath) return null;
       const siblingId = rawPath.slice(0, -1).reverse().find((id) => legacyIds.has(id));
@@ -849,8 +880,7 @@
       const wrapperId = suffix[0];
       const wrapper = (_e2 = current[wrapperId]) == null ? void 0 : _e2.message;
       if (suffix.length < 2 || ((_f2 = wrapper == null ? void 0 : wrapper.author) == null ? void 0 : _f2.role) !== "system" || ((_g2 = wrapper.metadata) == null ? void 0 : _g2.is_visually_hidden_from_conversation) !== true || wrapper.metadata.parent_id !== siblingId) return null;
-      const activeTip = currentConversation.current_node;
-      if (((_h2 = currentConversation.messages) == null ? void 0 : _h2.some((message) => message.id === wrapperId)) || activeTip && pathFromAncestor(current, wrapperId, activeTip)) return null;
+      if (onActiveBranch(wrapperId)) return null;
       let predecessorId;
       let hasCompleteSegment = false;
       for (const { messages } of versionPaths) {
@@ -858,7 +888,7 @@
           if (message.id !== wrapperId) continue;
           const before = messages[index - 1];
           const beforeId = before == null ? void 0 : before.id;
-          if (((_i = message.metadata) == null ? void 0 : _i.parent_id) !== siblingId || ((_j = messages[index - 2]) == null ? void 0 : _j.id) !== parentId || !beforeId || legacyIds.has(beforeId) || ((_k = before.author) == null ? void 0 : _k.role) !== "system" || ((_l = before.metadata) == null ? void 0 : _l.is_visually_hidden_from_conversation) !== true || before.metadata.parent_id !== parentId || ((_m = current[beforeId]) == null ? void 0 : _m.parent) !== parentId || predecessorId && predecessorId !== beforeId) return null;
+          if (((_h2 = message.metadata) == null ? void 0 : _h2.parent_id) !== siblingId || ((_i = messages[index - 2]) == null ? void 0 : _i.id) !== parentId || !beforeId || legacyIds.has(beforeId) || ((_j = before.author) == null ? void 0 : _j.role) !== "system" || ((_k = before.metadata) == null ? void 0 : _k.is_visually_hidden_from_conversation) !== true || before.metadata.parent_id !== parentId || ((_l = current[beforeId]) == null ? void 0 : _l.parent) !== parentId || predecessorId && predecessorId !== beforeId) return null;
           predecessorId = beforeId;
           if (suffix.every((id, offset) => {
             var _a3;
@@ -874,15 +904,44 @@
       });
       return [parentId, predecessorId, ...suffix];
     };
+    const systemBeforeThoughts = (userId, thoughtsId) => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k;
+      const thoughts = legacy[thoughtsId].message;
+      const children = legacy[thoughtsId].children;
+      if (((_b2 = (_a2 = legacy[userId].message) == null ? void 0 : _a2.author) == null ? void 0 : _b2.role) !== "user" || (children == null ? void 0 : children.length) !== 1 || ((_c2 = thoughts == null ? void 0 : thoughts.author) == null ? void 0 : _c2.role) !== "assistant" || ((_d2 = thoughts.content) == null ? void 0 : _d2.content_type) !== "thoughts" || ((_e2 = thoughts.metadata) == null ? void 0 : _e2.is_visually_hidden_from_conversation) !== true) return null;
+      const recap = current[children[0]];
+      const systemId = recap == null ? void 0 : recap.parent;
+      if (!systemId || legacyIds.has(systemId) || current[systemId].parent !== userId || ((_g2 = (_f2 = recap.message) == null ? void 0 : _f2.content) == null ? void 0 : _g2.content_type) !== "reasoning_recap") return null;
+      const system = current[systemId].message;
+      const turn = (_h2 = system == null ? void 0 : system.metadata) == null ? void 0 : _h2.turn_exchange_id;
+      if (((_i = system == null ? void 0 : system.author) == null ? void 0 : _i.role) !== "system" || ((_j = system.metadata) == null ? void 0 : _j.is_visually_hidden_from_conversation) !== true || typeof turn !== "string" || !turn || thoughts.metadata.turn_exchange_id !== turn || ((_k = recap.message.metadata) == null ? void 0 : _k.turn_exchange_id) !== turn) return null;
+      const knownParent = (message) => {
+        var _a3;
+        const id = (_a3 = message.metadata) == null ? void 0 : _a3.parent_id;
+        return typeof id === "string" && (legacyIds.has(id) || currentIds.has(id)) ? id : null;
+      };
+      const systemParent = knownParent(system);
+      const thoughtsParent = knownParent(thoughts);
+      const recapParent = knownParent(recap.message);
+      if (systemParent && systemParent !== userId || thoughtsParent && thoughtsParent !== systemId || recapParent && recapParent !== thoughtsId) return null;
+      if (!thoughtsParent) {
+        if (system.create_time == null || thoughts.create_time == null || recap.message.create_time == null || !(system.create_time < thoughts.create_time && thoughts.create_time < recap.message.create_time)) return null;
+      }
+      return [userId, systemId, thoughtsId];
+    };
     const expansionPath = (parentId, childId) => {
       if (current[parentId] && current[childId]) {
-        const path = pathFromAncestor(current, parentId, childId) ?? expansionInVersionOrder(parentId, childId);
+        const path = pathFromAncestor(current, parentId, childId) ?? replyAfterRecap(parentId, childId) ?? expansionInVersionOrder(parentId, childId);
         if (!path) {
           throw new Error(
             `Conversation hybrid topology conflict: legacy edge ${parentId} -> ${childId} is not an ancestor path in current data`
           );
         }
         return path;
+      }
+      if (current[parentId] && !current[childId]) {
+        const path = systemBeforeThoughts(parentId, childId);
+        if (path) return path;
       }
       const parent = legacy[parentId];
       if (!current[parentId] && (parent == null ? void 0 : parent.parent) == null && parent.message == null && current[childId]) {
@@ -1170,7 +1229,7 @@
     }
   }
   function mergeConversationSources(document2, options = {}) {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e, _f;
     const conversationId2 = (_a = document2 == null ? void 0 : document2._archive_export) == null ? void 0 : _a.conversation_id;
     if (typeof conversationId2 !== "string" || !conversationId2) {
       throw new Error("Conversation sources document has no conversation_id");
@@ -1273,10 +1332,11 @@
       current.current_node
     );
     for (const projection of hybrid.versionParentProjections) {
+      const kind = ((_f = (_e = hybrid.mapping[projection.message_id].message) == null ? void 0 : _e.author) == null ? void 0 : _f.role) === "system" ? "hidden system node" : "version reply";
       warnings.push({
         code: "version_parent_projection",
         message_id: projection.message_id,
-        message: `Conversation ${conversationId2} hidden system node ${projection.message_id} has parent_id ${projection.source_parent_id}; the history node follows versions order under ${projection.archive_parent_id}`
+        message: `Conversation ${conversationId2} ${kind} ${projection.message_id} has parent_id ${projection.source_parent_id}; the history node follows versions order under ${projection.archive_parent_id}`
       });
     }
     for (const conflict of hybrid.conflicts) {
@@ -2379,6 +2439,8 @@ ${reference.kind}`;
   }
   class PermanentAssetError extends InterpreterDescriptorError {
   }
+  class StoredErrorDocument extends Error {
+  }
   const PERMANENT_INTERPRETER_ERROR_CODES = /* @__PURE__ */ new Set(["file_not_found"]);
   function sleep(milliseconds, signal) {
     return new Promise((resolve, reject) => {
@@ -2455,8 +2517,8 @@ ${reference.kind}`;
             response = await fetchFileResponse(descriptor.download_url, signal, true);
           } else if (contentType.includes("json")) {
             const code = (descriptor == null ? void 0 : descriptor.error_code) ?? "";
-            const detail = (descriptor == null ? void 0 : descriptor.error_message) || code || "Interpreter download endpoint returned JSON without a download URL";
-            throw PERMANENT_INTERPRETER_ERROR_CODES.has(code) ? new PermanentAssetError(detail) : new InterpreterDescriptorError(detail);
+            const detail2 = (descriptor == null ? void 0 : descriptor.error_message) || code || "Interpreter download endpoint returned JSON without a download URL";
+            throw PERMANENT_INTERPRETER_ERROR_CODES.has(code) ? new PermanentAssetError(detail2) : new InterpreterDescriptorError(detail2);
           }
         }
         const file = await writeResponse(folder, name, response);
@@ -2467,7 +2529,9 @@ ${reference.kind}`;
         });
         if (!problem) return file;
         await discardFile(folder, name);
-        throw new Error(`Download did not return the attachment: ${problem}`);
+        const detail = `Download did not return the attachment: ${problem}`;
+        if (resolved.expectedSize === file.size && problem.startsWith("storage error response: ServerBusy:") && /RequestId:\S+\s+Time:\d{4}-/.test(problem)) throw new StoredErrorDocument(detail);
+        throw new Error(detail);
       } catch (error) {
         lastError = error;
       }
@@ -2583,8 +2647,12 @@ ${reference.kind}`;
         manifest.sha256 = await manifestHash(file);
         return manifest;
       } catch (error) {
-        lastError = error;
         if (signal.aborted) throw error;
+        if (error instanceof StoredErrorDocument && lastError instanceof StoredErrorDocument && error.message === lastError.message) {
+          manifest.reason = "连续两次收到同一份存储错误，大小与服务端登记的文件一致。未保存错误文件，请从其他备份找回原附件。";
+          break;
+        }
+        lastError = error;
         const permanent = error instanceof PermanentAssetError || error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 410);
         lastErrorPermanent = permanent;
         lastErrorWasInterpreterDescriptor = error instanceof InterpreterDescriptorError;
@@ -2639,18 +2707,21 @@ ${reference.kind}`;
     const { conversation } = merged;
     const info = conversation._archive_export;
     return merged.warnings.map((warning) => {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r;
       if (warning.code !== "version_parent_projection") {
         return { ...warning, ...warningDetails[warning.code] };
       }
       const projection = (_a = info == null ? void 0 : info.version_parent_projections) == null ? void 0 : _a.find((item) => item.message_id === warning.message_id);
       const node = warning.message_id ? (_b = conversation.mapping) == null ? void 0 : _b[warning.message_id] : void 0;
-      const verified = sourcesComplete && (info == null ? void 0 : info.sources_complete) === true && info.source_schema === "hybrid_legacy_topology_paginated_nodes" && info.legacy_roundtrip_verified === true && info.unplaced_current_nodes === 0 && info.hybrid_mapping_nodes === Object.keys(conversation.mapping ?? {}).length && projection && (node == null ? void 0 : node.parent) === projection.archive_parent_id && ((_d = (_c = node.message) == null ? void 0 : _c.author) == null ? void 0 : _d.role) === "system" && ((_e = node.message.metadata) == null ? void 0 : _e.is_visually_hidden_from_conversation) === true && node.message.metadata.parent_id === projection.source_parent_id;
+      const hiddenSystem = ((_d = (_c = node == null ? void 0 : node.message) == null ? void 0 : _c.author) == null ? void 0 : _d.role) === "system" && ((_e = node.message.metadata) == null ? void 0 : _e.is_visually_hidden_from_conversation) === true;
+      const afterRecap = ((_g = (_f = node == null ? void 0 : node.message) == null ? void 0 : _f.author) == null ? void 0 : _g.role) === "assistant" && ((_h = node.message.content) == null ? void 0 : _h.content_type) === "text" && projection && ((_l = (_k = (_j = (_i = conversation.mapping) == null ? void 0 : _i[projection.archive_parent_id]) == null ? void 0 : _j.message) == null ? void 0 : _k.content) == null ? void 0 : _l.content_type) === "reasoning_recap" && ((_p = (_o = (_n = (_m = conversation.mapping) == null ? void 0 : _m[projection.source_parent_id]) == null ? void 0 : _n.message) == null ? void 0 : _o.author) == null ? void 0 : _p.role) === "tool";
+      const reason = afterRecap ? "历史回复的原始父指针跳过了推理摘要，旧版分支树和版本列表均将回复排在摘要之后。" : "历史分支中隐藏系统消息的原始父节点与版本路径顺序不一致。";
+      const verified = sourcesComplete && (info == null ? void 0 : info.sources_complete) === true && info.source_schema === "hybrid_legacy_topology_paginated_nodes" && info.legacy_roundtrip_verified === true && info.unplaced_current_nodes === 0 && info.hybrid_mapping_nodes === Object.keys(conversation.mapping ?? {}).length && projection && (node == null ? void 0 : node.parent) === projection.archive_parent_id && (hiddenSystem || afterRecap) && ((_r = (_q = node.message) == null ? void 0 : _q.metadata) == null ? void 0 : _r.parent_id) === projection.source_parent_id;
       if (verified) {
         return {
           ...warning,
           disposition: "resolved",
-          reason: "历史分支中隐藏系统消息的原始父节点与版本路径顺序不一致，已按旧版分支树和版本顺序放置。",
+          reason: reason + "已按旧版分支树和版本顺序放置。",
           validation: `本次返回的 ${info.hybrid_mapping_nodes} 个节点均已放入历史，旧版分支顺序校验通过，当前分支未受此调整影响，原始父指针已保留。`,
           action: "无需处理，此项差异已校验并保留记录。"
         };
@@ -2658,7 +2729,7 @@ ${reference.kind}`;
       return {
         ...warning,
         disposition: sourcesComplete ? "review" : "retry",
-        reason: "隐藏系统消息的原始父节点与版本路径顺序不一致。",
+        reason,
         validation: sourcesComplete ? "缺少可确认此项差异已妥善处理的完整校验记录。" : "本次来源抓取不全，尚不能完整核对此项差异。",
         action: sourcesComplete ? "保留来源 JSON 和日志，检查此消息的父节点及版本顺序。" : "稍后重新导出这条对话，确认来源抓取完整后再检查此提示。"
       };
@@ -4040,7 +4111,8 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
           name: attachment.name,
           fileId: attachment.fileId,
           attempts: attachment.attempts,
-          message: attachment.error ?? attachment.reason ?? "附件未提供错误详情"
+          message: attachment.error ?? attachment.reason ?? "附件未提供错误详情",
+          ...attachment.error && attachment.reason ? { action: attachment.reason } : {}
         }, attachment.status === "unavailable" ? "WARN" : "ERROR");
         return;
       }
