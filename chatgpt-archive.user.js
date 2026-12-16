@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.15
+// @version      0.2.16
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -290,13 +290,19 @@
       ...ownerUserId ? { "Chatgpt-Conv-Owner-Id": ownerUserId } : {}
     };
   }
-  async function resolveFileDownload(fileId, signal, scope) {
-    var _a, _b, _c;
+  function requestFileDownload(fileId, query, signal) {
     const encodedFileId = encodeURIComponent(fileId);
     const targetHeaders = {
       "X-OpenAI-Target-Path": `/backend-api/files/download/${encodedFileId}`,
       "X-OpenAI-Target-Route": "/backend-api/files/download/{file_id}"
     };
+    return fetchJson(`/files/download/${encodedFileId}${query ? `?${query}` : ""}`, signal, targetHeaders);
+  }
+  function resolveNativeImageDownload(fileId, source, signal) {
+    return requestFileDownload(fileId, source === "native-download" ? "" : "download_intent=false&inline=true", signal);
+  }
+  async function resolveFileDownload(fileId, signal, scope) {
+    var _a, _b, _c;
     const projectId = (_a = scope == null ? void 0 : scope.projectId) == null ? void 0 : _a.trim();
     if (projectId) {
       const params = new URLSearchParams({
@@ -307,7 +313,7 @@
       if (conversationId22) {
         params.set("check_context_scopes_for_conversation_id", conversationId22);
       }
-      return fetchJson(`/files/download/${encodedFileId}?${params}`, signal, targetHeaders);
+      return requestFileDownload(fileId, String(params), signal);
     }
     const conversationId2 = (_c = scope == null ? void 0 : scope.conversationId) == null ? void 0 : _c.trim();
     const queries = [];
@@ -319,11 +325,7 @@
     let lastError = new Error(`No file resolver accepted ${fileId}`);
     for (const query of queries) {
       try {
-        return await fetchJson(
-          `/files/download/${encodedFileId}?${query}`,
-          signal,
-          targetHeaders
-        );
+        return await requestFileDownload(fileId, query, signal);
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 404) throw error;
         lastError = error;
@@ -354,7 +356,7 @@
     }
     return response;
   }
-  const version = "0.2.15";
+  const version = "0.2.16";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -2459,7 +2461,7 @@ ${reference.kind}`;
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
     return new Blob([bytes], { type: match[1] });
   }
-  async function resolveAsset(asset, signal, fileDownloadScope) {
+  async function resolveAsset(asset, signal, fileDownloadScope, imageUpload = false) {
     if (asset.inlineDataUrl) {
       const blob = dataUrlBlob(asset.inlineDataUrl);
       return { blob, urls: [], name: asset.names[0] ?? null, mimeType: blob.type || null, expectedSize: blob.size };
@@ -2469,7 +2471,7 @@ ${reference.kind}`;
       try {
         response = await resolveFileDownload(asset.fileId, signal, fileDownloadScope);
       } catch (error) {
-        if (signal.aborted || asset.directUrls.length === 0) throw error;
+        if (signal.aborted || asset.directUrls.length === 0 || imageUpload && error instanceof ApiError && [401, 403, 429].includes(error.status)) throw error;
       }
       if ((response == null ? void 0 : response.status) === "success") {
         return {
@@ -2497,6 +2499,95 @@ ${reference.kind}`;
       };
     }
     throw new Error(asset.sandboxPaths.length ? `No downloadable file ID for ${asset.sandboxPaths.join(", ")}` : "No downloadable first-party file reference");
+  }
+  async function readUploadImage(url, fileId, size, mime, native, signal) {
+    if (!URL.canParse(url, location.origin)) throw new Error("Invalid image download target");
+    const parsed = new URL(url, location.origin);
+    if (native || parsed.pathname === "/backend-api/estuary/content") {
+      const ids = parsed.searchParams.getAll("id");
+      if (parsed.origin !== location.origin || parsed.pathname !== "/backend-api/estuary/content" || ids.length !== 1 || ids[0] !== fileId) throw new Error("Unexpected image download target");
+    }
+    const response = await fetchFileResponse(url, AbortSignal.any([signal, AbortSignal.timeout(6e4)]));
+    const blob = await response.blob();
+    const type = blob.type.split(";")[0];
+    if (blob.size !== size || type && type !== "application/octet-stream" && type !== mime) {
+      throw new Error(`Expected ${mime} (${size} bytes), received ${type} (${blob.size} bytes)`);
+    }
+    const head = await payloadHead(blob);
+    const problem = describeErrorPayload({ declaredMimeType: mime, responseContentType: type, head });
+    if (problem) throw new Error(`Download did not return the attachment: ${problem}`);
+    const prefix = String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+    const matches = mime === "image/png" && prefix.startsWith("PNG\r\n\n") || mime === "image/jpeg" && prefix.startsWith("ÿØÿ") || mime === "image/gif" && /^GIF8[79]a/.test(prefix) || mime === "image/webp" && prefix.startsWith("RIFF") && prefix.slice(8) === "WEBP";
+    if (!matches) throw new Error(`Image header does not match ${mime}`);
+    return blob;
+  }
+  async function prepareDownload(asset, folder, signal, scope) {
+    var _a;
+    const { fileId, expectedSizes: [size] } = asset;
+    const mime = (_a = asset.mimeTypes[0]) == null ? void 0 : _a.toLowerCase();
+    const imageUpload = !!fileId && !asset.inlineDataUrl && !(scope == null ? void 0 : scope.projectId) && !!(scope == null ? void 0 : scope.conversationId) && asset.references.some((ref) => ref.kind === "user-upload") && asset.expectedSizes.length === 1 && size > 0 && asset.mimeTypes.length === 1 && /^image\/(png|jpeg|gif|webp)$/.test(mime);
+    let originalError;
+    let resolved;
+    try {
+      resolved = await resolveAsset(asset, signal, scope, imageUpload);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!imageUpload || error instanceof PermanentAssetError || error instanceof ApiError && ![404, 410].includes(error.status)) throw error;
+      originalError = error;
+    }
+    if (resolved) {
+      const name = assetFileName(asset, resolved.name, resolved.mimeType);
+      const existing = await existingFile(folder, name);
+      if (imageUpload) resolved.expectedSize = size;
+      if (existing && await isUsableExistingFile(existing, resolved.expectedSize, resolved.mimeType)) {
+        return { resolved, existing };
+      }
+      if (!imageUpload) return { resolved };
+    }
+    if (!fileId) throw originalError;
+    for (const url of new Set(resolved == null ? void 0 : resolved.urls)) {
+      try {
+        const blob = await readUploadImage(url, fileId, size, mime, false, signal);
+        return { resolved: { blob, urls: [], name: (resolved == null ? void 0 : resolved.name) ?? null, mimeType: mime, expectedSize: size } };
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ApiError && [401, 429].includes(error.status)) throw error;
+        originalError = error;
+      }
+    }
+    for (const source of ["native-download", "native-inline"]) {
+      let descriptor;
+      try {
+        descriptor = await resolveNativeImageDownload(fileId, source, signal);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ApiError && [404, 410].includes(error.status)) continue;
+        throw error;
+      }
+      if (descriptor.status !== "success") continue;
+      if (descriptor.file_size_bytes != null && descriptor.file_size_bytes !== size || descriptor.mime_type && descriptor.mime_type.toLowerCase() !== mime) {
+        originalError = new Error("Native image metadata does not match the original upload");
+        continue;
+      }
+      try {
+        const blob = await readUploadImage(descriptor.download_url, fileId, size, mime, true, signal);
+        return {
+          resolved: {
+            blob,
+            urls: [],
+            name: asset.names[0] ?? descriptor.file_name,
+            mimeType: mime,
+            expectedSize: size,
+            downloadSource: source
+          }
+        };
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof ApiError && [401, 429].includes(error.status)) throw error;
+        if (!(error instanceof ApiError) || ![403, 404, 410].includes(error.status)) originalError = error;
+      }
+    }
+    throw originalError ?? new Error("No usable image URL");
   }
   async function writeResolvedAsset(resolved, folder, name, signal) {
     if (resolved.blob) {
@@ -2623,11 +2714,10 @@ ${reference.kind}`;
       signal.throwIfAborted();
       manifest.attempts = attempt;
       try {
-        const resolved = await resolveAsset(asset, signal, fileDownloadScope);
-        const name = assetFileName(asset, resolved.name, resolved.mimeType);
-        const existing = await existingFile(folder, name);
-        if (existing && await isUsableExistingFile(existing, resolved.expectedSize, resolved.mimeType)) {
-          manifest.localFile = name;
+        const { resolved, existing } = await prepareDownload(asset, folder, signal, fileDownloadScope);
+        signal.throwIfAborted();
+        if (existing) {
+          manifest.localFile = existing.name;
           manifest.status = "existing";
           manifest.mimeType = existing.type || resolved.mimeType;
           manifest.expectedSize = resolved.expectedSize;
@@ -2635,12 +2725,14 @@ ${reference.kind}`;
           manifest.sha256 = await manifestHash(existing);
           return manifest;
         }
+        const name = assetFileName(asset, resolved.name, resolved.mimeType);
         const file = await writeResolvedAsset(resolved, folder, name, signal);
         if (resolved.expectedSize != null && file.size !== resolved.expectedSize) {
           throw new Error(`Size mismatch: expected ${resolved.expectedSize}, received ${file.size}`);
         }
         manifest.localFile = name;
         manifest.status = "downloaded";
+        if (resolved.downloadSource) manifest.downloadSource = resolved.downloadSource;
         manifest.mimeType = resolved.mimeType || file.type || null;
         manifest.expectedSize = resolved.expectedSize;
         manifest.actualSize = file.size;
@@ -2817,6 +2909,7 @@ ${reference.kind}`;
   function attachmentProgress(asset, entry) {
     return {
       status: entry.status,
+      downloadSource: entry.downloadSource,
       key: entry.key,
       fileId: entry.fileId,
       name: entry.localFile ?? asset.names[0] ?? asset.fileId ?? asset.key,
@@ -4102,7 +4195,20 @@ ${decisionText(decision.reason)}` : decisionText(decision.reason);
       if (value.phase === "listing") return;
       if (value.phase === "attachments") {
         const attachment = value.attachment;
-        if (!attachment || !["failed", "unavailable", "unresolved"].includes(attachment.status)) return;
+        if (!attachment) return;
+        if (attachment.status === "downloaded" && attachment.downloadSource) {
+          appendAudit("archive.attachment.recovered", {
+            runId: activeRunId,
+            conversationId: value.conversationId,
+            title: value.title,
+            fileId: attachment.fileId,
+            name: attachment.name,
+            source: attachment.downloadSource,
+            detail: attachment.downloadSource === "native-download" ? "已通过原生下载按钮使用的接口补回图片" : "已通过原生预览接口补回图片，文件 ID、格式和字节数均匹配"
+          });
+          return;
+        }
+        if (!["failed", "unavailable", "unresolved"].includes(attachment.status)) return;
         appendAudit("archive.attachment.issue", {
           runId: activeRunId,
           conversationId: value.conversationId,
