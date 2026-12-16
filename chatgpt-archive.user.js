@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.16
+// @version      0.2.17
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -356,7 +356,7 @@
     }
     return response;
   }
-  const version = "0.2.16";
+  const version = "0.2.17";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -2048,9 +2048,17 @@ ${reference.kind}`;
       const hasIndependentBytes = asset.fileId != null || asset.directUrlSet.size > 0 || asset.sandboxPathSet.size > 0 || asset.inlineDataUrl != null;
       const referenceOnly = asset.referenceOnly || !hasIndependentBytes;
       const referenceOnlyReason = referenceOnly ? asset.referenceOnlyReason ?? "No fileId, direct URL, sandbox file, or inline data attached to this reference" : null;
+      const optionalDictation = asset.references.length > 0 && asset.references.every((ref) => {
+        var _a2, _b2, _c2, _d2;
+        if (ref.messageRole !== "user" || ref.jsonPath !== `$.mapping.${ref.nodeId}.message.metadata.dictation_asset_pointer`) return false;
+        const message = (_b2 = (_a2 = conversation.mapping) == null ? void 0 : _a2[ref.nodeId]) == null ? void 0 : _b2.message;
+        const parts = (_c2 = message == null ? void 0 : message.content) == null ? void 0 : _c2.parts;
+        return ((_d2 = message == null ? void 0 : message.metadata) == null ? void 0 : _d2.dictation) === true && Array.isArray(parts) && parts.some((part) => typeof part === "string" && part.trim());
+      });
       return {
         key: asset.key,
         fileId: asset.fileId,
+        optionalDictation,
         aliases: [...asset.aliasSet],
         directUrls: [...asset.directUrlSet],
         inlineDataUrl: asset.inlineDataUrl,
@@ -2755,6 +2763,12 @@ ${reference.kind}`;
           await sleep(wait2, signal);
         }
       }
+    }
+    const localError = lastError instanceof DOMException && !["NetworkError", "TimeoutError"].includes(lastError.name);
+    if (asset.optionalDictation && !localError) {
+      manifest.status = "reference-only";
+      manifest.reason = "听写文字已保存，原始录音未取到，仅保留引用。";
+      return manifest;
     }
     manifest.status = lastErrorPermanent || lastErrorWasInterpreterDescriptor ? "unavailable" : "failed";
     manifest.error = lastError instanceof Error ? lastError.message : String(lastError);
