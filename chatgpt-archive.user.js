@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.17
+// @version      0.2.18
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -356,7 +356,7 @@
     }
     return response;
   }
-  const version = "0.2.17";
+  const version = "0.2.18";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -1794,6 +1794,27 @@
     if (isWholeContentReference(value, match, path, context)) return true;
     return isVisibleAssistantText(path, context) && !isInsideFencedCode(value, offset) && isMarkdownLinkTarget(value, offset);
   }
+  function hasRecordingTranscript(ref, message) {
+    var _a, _b;
+    const parts = (_a = message == null ? void 0 : message.content) == null ? void 0 : _a.parts;
+    if (!Array.isArray(parts)) return false;
+    const root = `$.mapping.${ref.nodeId}.message`;
+    if (ref.jsonPath === `${root}.metadata.dictation_asset_pointer`) {
+      return ref.messageRole === "user" && ((_b = message == null ? void 0 : message.metadata) == null ? void 0 : _b.dictation) === true && parts.some((part) => typeof part === "string" && part.trim());
+    }
+    if (!ref.jsonPath.startsWith(`${root}.content.parts[`)) return false;
+    const transcripts = parts.filter((part) => (part == null ? void 0 : part.content_type) === "audio_transcription");
+    const [transcript] = transcripts;
+    if (transcripts.length !== 1 || typeof transcript.text !== "string" || !transcript.text.trim()) return false;
+    const recordings = parts.filter((part) => (part == null ? void 0 : part.content_type) === "audio_asset_pointer" || (part == null ? void 0 : part.content_type) === "real_time_user_audio_video_asset_pointer");
+    if (recordings.length !== 1) return false;
+    const [recording] = recordings;
+    const path = `${root}.content.parts[${parts.indexOf(recording)}]`;
+    if (ref.messageRole === "user" && transcript.direction === "in") {
+      return recording.content_type === "real_time_user_audio_video_asset_pointer" && ref.jsonPath === `${path}.audio_asset_pointer.asset_pointer`;
+    }
+    return ref.messageRole === "assistant" && transcript.direction === "out" && recording.content_type === "audio_asset_pointer" && ref.jsonPath === `${path}.asset_pointer`;
+  }
   function discoverAssets(conversation) {
     var _a, _b, _c, _d;
     const assets = /* @__PURE__ */ new Map();
@@ -2048,17 +2069,14 @@ ${reference.kind}`;
       const hasIndependentBytes = asset.fileId != null || asset.directUrlSet.size > 0 || asset.sandboxPathSet.size > 0 || asset.inlineDataUrl != null;
       const referenceOnly = asset.referenceOnly || !hasIndependentBytes;
       const referenceOnlyReason = referenceOnly ? asset.referenceOnlyReason ?? "No fileId, direct URL, sandbox file, or inline data attached to this reference" : null;
-      const optionalDictation = asset.references.length > 0 && asset.references.every((ref) => {
-        var _a2, _b2, _c2, _d2;
-        if (ref.messageRole !== "user" || ref.jsonPath !== `$.mapping.${ref.nodeId}.message.metadata.dictation_asset_pointer`) return false;
-        const message = (_b2 = (_a2 = conversation.mapping) == null ? void 0 : _a2[ref.nodeId]) == null ? void 0 : _b2.message;
-        const parts = (_c2 = message == null ? void 0 : message.content) == null ? void 0 : _c2.parts;
-        return ((_d2 = message == null ? void 0 : message.metadata) == null ? void 0 : _d2.dictation) === true && Array.isArray(parts) && parts.some((part) => typeof part === "string" && part.trim());
+      const optionalRecording = asset.references.length > 0 && asset.references.every((ref) => {
+        var _a2, _b2;
+        return hasRecordingTranscript(ref, (_b2 = (_a2 = conversation.mapping) == null ? void 0 : _a2[ref.nodeId]) == null ? void 0 : _b2.message);
       });
       return {
         key: asset.key,
         fileId: asset.fileId,
-        optionalDictation,
+        optionalRecording,
         aliases: [...asset.aliasSet],
         directUrls: [...asset.directUrlSet],
         inlineDataUrl: asset.inlineDataUrl,
@@ -2765,9 +2783,9 @@ ${reference.kind}`;
       }
     }
     const localError = lastError instanceof DOMException && !["NetworkError", "TimeoutError"].includes(lastError.name);
-    if (asset.optionalDictation && !localError) {
+    if (asset.optionalRecording && !localError) {
       manifest.status = "reference-only";
-      manifest.reason = "听写文字已保存，原始录音未取到，仅保留引用。";
+      manifest.reason = "语音转写已保存，原始录音未取到，仅保留引用。";
       return manifest;
     }
     manifest.status = lastErrorPermanent || lastErrorWasInterpreterDescriptor ? "unavailable" : "failed";
