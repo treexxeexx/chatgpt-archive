@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.18
+// @version      0.2.21
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -337,7 +337,9 @@
     const parsedUrl = new URL(url, origin);
     const isBackendApi = parsedUrl.origin === origin && parsedUrl.pathname.startsWith("/backend-api/");
     const response = await fetch(url, {
-      credentials: "include",
+      // Signed storage URLs can return Access-Control-Allow-Origin: *.
+      // Browsers reject that response in 'include' mode, even with no cookies.
+      credentials: "same-origin",
       headers: isBackendApi ? await headers() : void 0,
       signal
     });
@@ -356,7 +358,7 @@
     }
     return response;
   }
-  const version = "0.2.18";
+  const version = "0.2.21";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -621,9 +623,11 @@
     if (!value || typeof value !== "object") return value;
     const input = value;
     const isImagePointer = input.content_type === "image_asset_pointer";
+    const isVoicePointer = input.content_type === "audio_asset_pointer" || input.content_type === "real_time_user_audio_video_asset_pointer";
     const output = {};
     for (const [key, child] of Object.entries(input)) {
       if (imageMetadata && key === "sanitized") continue;
+      if (isVoicePointer && key === "expiry_datetime") continue;
       output[key] = normalizeMergeContent(child, isImagePointer && key === "metadata");
     }
     return output;
@@ -685,17 +689,14 @@
     if (typeof partial === "number" && Number.isInteger(partial) && !Number.isSafeInteger(partial)) return false;
     return partial === full;
   }
-  function fullerFileSearchContent(legacy, current) {
+  function fullerToolContent(legacy, current) {
     const parse = (message) => {
       var _a;
       const content = message.content;
       if (((_a = message.author) == null ? void 0 : _a.role) !== "tool" || (content == null ? void 0 : content.content_type) !== "code" || content.language !== "json" || typeof content.text !== "string") return null;
       try {
         const value = JSON.parse(content.text);
-        if ((value == null ? void 0 : value.api_tool_source) !== "files/search" || !Array.isArray(value.results) || value.results.length === 0 || !value.results.every(
-          (result) => typeof (result == null ? void 0 : result.file_id) === "string" && result.file_id.length > 0
-        )) return null;
-        return value;
+        return value && typeof value === "object" && !Array.isArray(value) ? value : null;
       } catch {
         return null;
       }
@@ -703,8 +704,25 @@
     const left = parse(legacy);
     const right = parse(current);
     if (!left || !right) return null;
-    if (isJsonProjection(left, right)) return current.content;
-    if (isJsonProjection(right, left)) return legacy.content;
+    const searchHits = (value) => value.api_tool_source === "files/search" && Array.isArray(value.results) && value.results.length > 0 && value.results.every((result) => typeof (result == null ? void 0 : result.file_id) === "string" && result.file_id.length > 0);
+    const resource = (message) => {
+      var _a, _b, _c;
+      return ((_a = message.author) == null ? void 0 : _a.name) === "api_tool.call_tool" ? (_c = (_b = message.metadata) == null ? void 0 : _b.invoked_resource) == null ? void 0 : _c.resource_uri : void 0;
+    };
+    const uri = resource(legacy);
+    const recognized = (summary, full) => {
+      if (searchHits(summary) && searchHits(full)) return true;
+      if (!uri || uri !== resource(current)) return false;
+      if (uri === "/files/search") {
+        return Array.isArray(summary.results) && summary.results.length === 0 && Array.isArray(full.warnings);
+      }
+      if (uri === "/files/materialize") {
+        return summary.api_tool_source === "files/materialize" && Array.isArray(full.artifacts);
+      }
+      return uri === "/connector_openai_deep_research/implicit_link::connector_openai_deep_research/start" && Object.keys(summary).length === 0 && typeof full.session_id === "string" && !!full.session_id && Array.isArray(full.file_attachments);
+    };
+    if (recognized(left, right) && isJsonProjection(left, right)) return current.content;
+    if (recognized(right, left) && isJsonProjection(right, left)) return legacy.content;
     return null;
   }
   function fullerEndpointContent(legacy, current) {
@@ -751,7 +769,7 @@
           const currentEmpty = isEmptyMergeContent(current.content);
           if (legacyEmpty !== currentEmpty) preferredContent = legacyEmpty ? current.content : legacy.content;
           else {
-            const fuller = fullerFileSearchContent(legacy, current) ?? fullerEndpointContent(legacy.content, current.content);
+            const fuller = fullerToolContent(legacy, current) ?? fullerEndpointContent(legacy.content, current.content);
             if (fuller) preferredContent = fuller;
             else {
               preferredContent = legacy.content;
@@ -906,30 +924,41 @@
       });
       return [parentId, predecessorId, ...suffix];
     };
-    const systemBeforeThoughts = (userId, thoughtsId) => {
-      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k;
+    const systemsBeforeThoughts = (userId, thoughtsId) => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j;
       const thoughts = legacy[thoughtsId].message;
       const children = legacy[thoughtsId].children;
       if (((_b2 = (_a2 = legacy[userId].message) == null ? void 0 : _a2.author) == null ? void 0 : _b2.role) !== "user" || (children == null ? void 0 : children.length) !== 1 || ((_c2 = thoughts == null ? void 0 : thoughts.author) == null ? void 0 : _c2.role) !== "assistant" || ((_d2 = thoughts.content) == null ? void 0 : _d2.content_type) !== "thoughts" || ((_e2 = thoughts.metadata) == null ? void 0 : _e2.is_visually_hidden_from_conversation) !== true) return null;
       const recap = current[children[0]];
-      const systemId = recap == null ? void 0 : recap.parent;
-      if (!systemId || legacyIds.has(systemId) || current[systemId].parent !== userId || ((_g2 = (_f2 = recap.message) == null ? void 0 : _f2.content) == null ? void 0 : _g2.content_type) !== "reasoning_recap") return null;
-      const system = current[systemId].message;
-      const turn = (_h2 = system == null ? void 0 : system.metadata) == null ? void 0 : _h2.turn_exchange_id;
-      if (((_i = system == null ? void 0 : system.author) == null ? void 0 : _i.role) !== "system" || ((_j = system.metadata) == null ? void 0 : _j.is_visually_hidden_from_conversation) !== true || typeof turn !== "string" || !turn || thoughts.metadata.turn_exchange_id !== turn || ((_k = recap.message.metadata) == null ? void 0 : _k.turn_exchange_id) !== turn) return null;
+      const lastSystemId = recap == null ? void 0 : recap.parent;
+      const turn = thoughts.metadata.turn_exchange_id;
+      if (!lastSystemId || typeof turn !== "string" || !turn || ((_g2 = (_f2 = recap.message) == null ? void 0 : _f2.content) == null ? void 0 : _g2.content_type) !== "reasoning_recap" || ((_h2 = recap.message.metadata) == null ? void 0 : _h2.turn_exchange_id) !== turn) return null;
+      const path = pathFromAncestor(current, userId, lastSystemId);
+      if (!path || path.length < 2) return null;
       const knownParent = (message) => {
         var _a3;
         const id = (_a3 = message.metadata) == null ? void 0 : _a3.parent_id;
         return typeof id === "string" && (legacyIds.has(id) || currentIds.has(id)) ? id : null;
       };
-      const systemParent = knownParent(system);
       const thoughtsParent = knownParent(thoughts);
       const recapParent = knownParent(recap.message);
-      if (systemParent && systemParent !== userId || thoughtsParent && thoughtsParent !== systemId || recapParent && recapParent !== thoughtsId) return null;
-      if (!thoughtsParent) {
-        if (system.create_time == null || thoughts.create_time == null || recap.message.create_time == null || !(system.create_time < thoughts.create_time && thoughts.create_time < recap.message.create_time)) return null;
+      if (thoughtsParent && thoughtsParent !== lastSystemId || recapParent && recapParent !== thoughtsId) return null;
+      const systems = [];
+      for (let i = 1; i < path.length; i += 1) {
+        const system = current[path[i]].message;
+        if (legacyIds.has(path[i]) || ((_i = system == null ? void 0 : system.author) == null ? void 0 : _i.role) !== "system" || ((_j = system.metadata) == null ? void 0 : _j.is_visually_hidden_from_conversation) !== true || system.metadata.turn_exchange_id !== turn) return null;
+        const parent = knownParent(system);
+        if (parent && parent !== path[i - 1]) return null;
+        systems.push(system);
       }
-      return [userId, systemId, thoughtsId];
+      if (!thoughtsParent) {
+        let previous = -Infinity;
+        for (const row of [...systems, thoughts, recap.message]) {
+          if (row.create_time == null || !(row.create_time > previous)) return null;
+          previous = row.create_time;
+        }
+      }
+      return [...path, thoughtsId];
     };
     const expansionPath = (parentId, childId) => {
       if (current[parentId] && current[childId]) {
@@ -942,7 +971,7 @@
         return path;
       }
       if (current[parentId] && !current[childId]) {
-        const path = systemBeforeThoughts(parentId, childId);
+        const path = systemsBeforeThoughts(parentId, childId);
         if (path) return path;
       }
       const parent = legacy[parentId];
