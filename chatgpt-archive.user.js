@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.21
+// @version      0.2.22
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -358,7 +358,7 @@
     }
     return response;
   }
-  const version = "0.2.21";
+  const version = "0.2.22";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -713,6 +713,9 @@
     const recognized = (summary, full) => {
       if (searchHits(summary) && searchHits(full)) return true;
       if (!uri || uri !== resource(current)) return false;
+      if (uri === "/files/list") {
+        return summary.api_tool_source === "files/list" && Array.isArray(full.items) && typeof full.total_count === "number" && Number.isSafeInteger(full.total_count) && full.total_count >= full.items.length;
+      }
       if (uri === "/files/search") {
         return Array.isArray(summary.results) && summary.results.length === 0 && Array.isArray(full.warnings);
       }
@@ -924,6 +927,11 @@
       });
       return [parentId, predecessorId, ...suffix];
     };
+    const knownParent = (message) => {
+      var _a2;
+      const id = (_a2 = message.metadata) == null ? void 0 : _a2.parent_id;
+      return typeof id === "string" && (legacyIds.has(id) || currentIds.has(id)) ? id : null;
+    };
     const systemsBeforeThoughts = (userId, thoughtsId) => {
       var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j;
       const thoughts = legacy[thoughtsId].message;
@@ -935,11 +943,6 @@
       if (!lastSystemId || typeof turn !== "string" || !turn || ((_g2 = (_f2 = recap.message) == null ? void 0 : _f2.content) == null ? void 0 : _g2.content_type) !== "reasoning_recap" || ((_h2 = recap.message.metadata) == null ? void 0 : _h2.turn_exchange_id) !== turn) return null;
       const path = pathFromAncestor(current, userId, lastSystemId);
       if (!path || path.length < 2) return null;
-      const knownParent = (message) => {
-        var _a3;
-        const id = (_a3 = message.metadata) == null ? void 0 : _a3.parent_id;
-        return typeof id === "string" && (legacyIds.has(id) || currentIds.has(id)) ? id : null;
-      };
       const thoughtsParent = knownParent(thoughts);
       const recapParent = knownParent(recap.message);
       if (thoughtsParent && thoughtsParent !== lastSystemId || recapParent && recapParent !== thoughtsId) return null;
@@ -960,7 +963,48 @@
       }
       return [...path, thoughtsId];
     };
+    const targetedReplyPrefix = () => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k, _l, _m;
+      const root = legacy[legacyRoot];
+      if (root.message || current[legacyRoot] || ((_a2 = root.children) == null ? void 0 : _a2.length) !== 1 || versionPaths.length) return;
+      const [userId] = root.children;
+      const user = (_b2 = legacy[userId]) == null ? void 0 : _b2.message;
+      if (current[userId] || ((_c2 = user == null ? void 0 : user.author) == null ? void 0 : _c2.role) !== "user" || ((_d2 = legacy[userId].children) == null ? void 0 : _d2.length) !== 1 || ((_e2 = user.metadata) == null ? void 0 : _e2.is_visually_hidden_from_conversation) !== true || typeof user.metadata.targeted_reply !== "string" || !user.metadata.targeted_reply) return;
+      const { turn_exchange_id: turn, request_id: request } = user.metadata;
+      if (typeof turn !== "string" || !turn || typeof request !== "string" || !request) return;
+      const sameRequest = (row) => {
+        var _a3;
+        return ((_a3 = row.metadata) == null ? void 0 : _a3.turn_exchange_id) === turn && row.metadata.request_id === request;
+      };
+      const [replyId] = legacy[userId].children;
+      const reply = (_f2 = legacy[replyId]) == null ? void 0 : _f2.message;
+      const path = pathFromRoot(current, replyId);
+      const branch = currentConversation.messages;
+      if (!path || !branch || ((_g2 = reply == null ? void 0 : reply.author) == null ? void 0 : _g2.role) !== "assistant" || !sameRequest(reply) || !path.every((id, i) => {
+        var _a3;
+        return ((_a3 = branch[i]) == null ? void 0 : _a3.id) === id;
+      }) || path.slice(0, -1).some((id) => legacyIds.has(id))) return;
+      const rows = branch.slice(0, path.length);
+      const start = rows.findIndex(sameRequest);
+      const context = rows.at(-2);
+      if (start < 1 || start >= rows.length - 2 || ((_h2 = context == null ? void 0 : context.author) == null ? void 0 : _h2.role) !== "assistant" || ((_i = context.content) == null ? void 0 : _i.content_type) !== "model_editable_context" || ((_k = (_j = rows.at(-1)) == null ? void 0 : _j.author) == null ? void 0 : _k.role) !== "assistant" || !rows.slice(start).every(sameRequest)) return;
+      for (const [index, row] of rows.slice(0, -2).entries()) {
+        if (((_l = row.author) == null ? void 0 : _l.role) !== "system" || ((_m = row.metadata) == null ? void 0 : _m.is_visually_hidden_from_conversation) !== true) return;
+        if (index < start && (row.metadata.request_id != null || row.metadata.turn_exchange_id != null)) return;
+      }
+      const ordered = [...rows.slice(0, start), user, ...rows.slice(start)];
+      for (const [i, row] of ordered.entries()) {
+        const parent = knownParent(row);
+        if (parent && parent !== (i ? ordered[i - 1].id : legacyRoot)) return;
+      }
+      const replyParent = knownParent(reply);
+      if (replyParent && replyParent !== context.id) return;
+      return { userId, before: [legacyRoot, ...path.slice(0, start), userId], after: [userId, ...path.slice(start)] };
+    };
+    const opening = targetedReplyPrefix();
     const expansionPath = (parentId, childId) => {
+      if (opening && childId === opening.userId) return opening.before;
+      if (opening && parentId === opening.userId) return opening.after;
       if (current[parentId] && current[childId]) {
         const path = pathFromAncestor(current, parentId, childId) ?? replyAfterRecap(parentId, childId) ?? expansionInVersionOrder(parentId, childId);
         if (!path) {
