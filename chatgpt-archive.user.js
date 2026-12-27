@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.22
+// @version      0.2.23
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -358,7 +358,7 @@
     }
     return response;
   }
-  const version = "0.2.22";
+  const version = "0.2.23";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -932,31 +932,42 @@
       const id = (_a2 = message.metadata) == null ? void 0 : _a2.parent_id;
       return typeof id === "string" && (legacyIds.has(id) || currentIds.has(id)) ? id : null;
     };
-    const systemsBeforeThoughts = (userId, thoughtsId) => {
-      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j;
+    const systemsBeforeThoughts = (parentId, thoughtsId) => {
+      var _a2, _b2, _c2, _d2, _e2, _f2, _g2, _h2, _i, _j, _k, _l, _m;
+      const parentMessage = legacy[parentId].message;
       const thoughts = legacy[thoughtsId].message;
       const children = legacy[thoughtsId].children;
-      if (((_b2 = (_a2 = legacy[userId].message) == null ? void 0 : _a2.author) == null ? void 0 : _b2.role) !== "user" || (children == null ? void 0 : children.length) !== 1 || ((_c2 = thoughts == null ? void 0 : thoughts.author) == null ? void 0 : _c2.role) !== "assistant" || ((_d2 = thoughts.content) == null ? void 0 : _d2.content_type) !== "thoughts" || ((_e2 = thoughts.metadata) == null ? void 0 : _e2.is_visually_hidden_from_conversation) !== true) return null;
-      const recap = current[children[0]];
-      const lastSystemId = recap == null ? void 0 : recap.parent;
+      if ((children == null ? void 0 : children.length) !== 1 || ((_a2 = thoughts == null ? void 0 : thoughts.author) == null ? void 0 : _a2.role) !== "assistant" || ((_b2 = thoughts.content) == null ? void 0 : _b2.content_type) !== "thoughts" || ((_c2 = thoughts.metadata) == null ? void 0 : _c2.is_visually_hidden_from_conversation) !== true) return null;
+      const next = current[children[0]];
+      const lastSystemId = next == null ? void 0 : next.parent;
       const turn = thoughts.metadata.turn_exchange_id;
-      if (!lastSystemId || typeof turn !== "string" || !turn || ((_g2 = (_f2 = recap.message) == null ? void 0 : _f2.content) == null ? void 0 : _g2.content_type) !== "reasoning_recap" || ((_h2 = recap.message.metadata) == null ? void 0 : _h2.turn_exchange_id) !== turn) return null;
-      const path = pathFromAncestor(current, userId, lastSystemId);
+      if (!lastSystemId || typeof turn !== "string" || !turn || ((_e2 = (_d2 = next.message) == null ? void 0 : _d2.metadata) == null ? void 0 : _e2.turn_exchange_id) !== turn) return null;
+      const path = pathFromAncestor(current, parentId, lastSystemId);
       if (!path || path.length < 2) return null;
       const thoughtsParent = knownParent(thoughts);
-      const recapParent = knownParent(recap.message);
-      if (thoughtsParent && thoughtsParent !== lastSystemId || recapParent && recapParent !== thoughtsId) return null;
+      const nextParent = knownParent(next.message);
+      if (thoughtsParent && thoughtsParent !== lastSystemId || nextParent && nextParent !== thoughtsId) return null;
       const systems = [];
       for (let i = 1; i < path.length; i += 1) {
         const system = current[path[i]].message;
-        if (legacyIds.has(path[i]) || ((_i = system == null ? void 0 : system.author) == null ? void 0 : _i.role) !== "system" || ((_j = system.metadata) == null ? void 0 : _j.is_visually_hidden_from_conversation) !== true || system.metadata.turn_exchange_id !== turn) return null;
+        if (legacyIds.has(path[i]) || ((_f2 = system == null ? void 0 : system.author) == null ? void 0 : _f2.role) !== "system" || ((_g2 = system.metadata) == null ? void 0 : _g2.is_visually_hidden_from_conversation) !== true || system.metadata.turn_exchange_id !== turn) return null;
         const parent = knownParent(system);
         if (parent && parent !== path[i - 1]) return null;
         systems.push(system);
       }
-      if (!thoughtsParent) {
+      if (((_h2 = parentMessage == null ? void 0 : parentMessage.author) == null ? void 0 : _h2.role) === "tool") {
+        const request = thoughts.metadata.request_id;
+        const call = legacy[children[0]].message;
+        const rows = [parentMessage, current[parentId].message, ...systems, call, next.message];
+        if (systems.length !== 1 || knownParent(systems[0]) !== parentId || parentMessage.author.name !== "api_tool" || ((_i = call == null ? void 0 : call.content) == null ? void 0 : _i.content_type) !== "code" || call.recipient !== "api_tool.call_tool" || next.message.recipient !== call.recipient || ((_j = next.message.author) == null ? void 0 : _j.role) !== "assistant" || ((_k = next.message.content) == null ? void 0 : _k.content_type) !== "code" || knownParent(call) && knownParent(call) !== thoughtsId || typeof request !== "string" || !request || !rows.every((row) => {
+          var _a3;
+          return ((_a3 = row == null ? void 0 : row.metadata) == null ? void 0 : _a3.turn_exchange_id) === turn && row.metadata.request_id === request;
+        })) return null;
+      } else if (((_l = parentMessage == null ? void 0 : parentMessage.author) == null ? void 0 : _l.role) !== "user" || ((_m = next.message.content) == null ? void 0 : _m.content_type) !== "reasoning_recap") {
+        return null;
+      } else if (!thoughtsParent) {
         let previous = -Infinity;
-        for (const row of [...systems, thoughts, recap.message]) {
+        for (const row of [...systems, thoughts, next.message]) {
           if (row.create_time == null || !(row.create_time > previous)) return null;
           previous = row.create_time;
         }
@@ -1470,7 +1481,8 @@
   }
   function describeError(error) {
     if (error instanceof ApiError) {
-      return { status: error.status, message: error.message };
+      const hint = error.status === 429 && error.retryAfterMs > 0 ? `（服务端建议至少等待 ${Math.ceil(error.retryAfterMs / 1e3)} 秒）` : "";
+      return { status: error.status, message: error.message + hint };
     }
     return {
       status: null,
@@ -1543,16 +1555,15 @@
     signal == null ? void 0 : signal.throwIfAborted();
     const legacyEndpoint = legacyConversationPath(id);
     collector.document.legacy = { endpoint: legacyEndpoint };
+    const legacy = collector.document.legacy;
+    const readLegacy = (requestScope) => fetchApiJson(legacyEndpoint, signal, legacyConversationHeaders(requestScope), true);
+    let projectMiss;
     try {
-      collector.document.legacy.payload = await fetchApiJson(
-        legacyEndpoint,
-        signal,
-        legacyConversationHeaders(scope),
-        true
-      );
+      legacy.payload = await readLegacy(scope);
     } catch (error) {
       if (isAbort(error, signal)) throw error;
-      collector.document.legacy.error = collector.record("legacy", legacyEndpoint, error);
+      if ((scope == null ? void 0 : scope.projectId) && error instanceof ApiError && error.status === 404) projectMiss = error;
+      else legacy.error = collector.record("legacy", legacyEndpoint, error);
     }
     if (collector.rateLimited) return collector.result();
     const headEndpoint = currentConversationHeadPath(id);
@@ -1566,10 +1577,28 @@
       );
     } catch (error) {
       if (isAbort(error, signal)) throw error;
+      if (projectMiss) legacy.error = collector.record("legacy", legacyEndpoint, projectMiss);
       collector.document.current_head.error = collector.record("current_head", headEndpoint, error);
       return collector.result();
     }
     const head = collector.document.current_head.payload;
+    if (projectMiss && (scope == null ? void 0 : scope.projectId)) {
+      const projectId = head.gizmo_id;
+      if (head.conversation_id === id && typeof projectId === "string" && /^g-p-[\w-]+$/.test(projectId) && projectId === head.conversation_template_id && projectId !== scope.projectId) {
+        legacy.initial_error = { project_id: scope.projectId, ...describeError(projectMiss) };
+        try {
+          const result = await readLegacy({ ...scope, projectId });
+          if ((result.conversation_id ?? result.id) !== id || result.gizmo_id !== projectId) {
+            throw new Error("Legacy response does not match the requested conversation and project");
+          }
+          legacy.payload = result;
+        } catch (error) {
+          if (isAbort(error, signal)) throw error;
+          legacy.error = collector.record("legacy", legacyEndpoint, error);
+          if (collector.rateLimited) return collector.result();
+        }
+      } else legacy.error = collector.record("legacy", legacyEndpoint, projectMiss);
+    }
     const branchMessages = [...messagesOf(head)];
     const pages = {};
     collector.document.current_messages = pages;
@@ -3028,7 +3057,7 @@ ${reference.kind}`;
     return ((_a = location.pathname.match(/^\/(?:c|g\/[^/]+\/c)\/([A-Za-z0-9-]+)/)) == null ? void 0 : _a[1]) ?? null;
   }
   async function runArchive(options) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     const { signal, onProgress } = options;
     const downloadAttachments = options.downloadAttachments ?? true;
     signal.throwIfAborted();
@@ -3179,10 +3208,12 @@ ${reference.kind}`;
         const title = String(identity.title ?? record.item.title ?? record.item.id);
         const project = projectForConversation(identity, record.project, projects);
         const ownerId = conversationId(identity);
+        const legacy = sources.document.legacy;
+        const recoveredProject = (legacy == null ? void 0 : legacy.initial_error) && ((_a = legacy.payload) == null ? void 0 : _a.gizmo_id);
         const fileDownloadScope = fileDownloadScopeForRecord(
           record,
           ownerId,
-          (project == null ? void 0 : project.id) ?? requestScope.projectId ?? null
+          recoveredProject ?? (project == null ? void 0 : project.id) ?? requestScope.projectId ?? null
         );
         if (project) await archiveProject(project, 0, 1);
         const folder = await conversationDirectory(accountFolder, identity, project);
@@ -3208,7 +3239,7 @@ ${reference.kind}`;
             reason: sources.failures.map((failure) => `${failure.source}: ${failure.message}`).join("; ")
           });
         }
-        if (!((_a = sources.document.legacy) == null ? void 0 : _a.payload) && !((_b = sources.document.current_head) == null ? void 0 : _b.payload)) {
+        if (!((_b = sources.document.legacy) == null ? void 0 : _b.payload) && !((_c = sources.document.current_head) == null ? void 0 : _c.payload)) {
           throw new Error(
             `没有任何来源响应可合并，已保存 ${sourcesName}：` + sources.failures.map((failure) => `${failure.source}: ${failure.message}`).join("; ")
           );
@@ -3318,7 +3349,7 @@ ${reference.kind}`;
           error: error instanceof Error ? error.message : String(error)
         };
         summary.errors.push(itemError);
-        (_c = options.onItemError) == null ? void 0 : _c.call(options, itemError);
+        (_d = options.onItemError) == null ? void 0 : _d.call(options, itemError);
         const status = error && typeof error === "object" && "status" in error ? error.status : null;
         if (rateLimited || status === 429) {
           summary.stoppedByRateLimit = true;
