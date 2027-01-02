@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ChatGPT Archive
 // @namespace    treexxeexx
-// @version      0.2.23
+// @version      0.2.24
 // @author       treexxeexx
 // @description  Archive complete ChatGPT conversations, branches, and first-party attachments.
 // @license      MIT
@@ -358,7 +358,7 @@
     }
     return response;
   }
-  const version = "0.2.23";
+  const version = "0.2.24";
   const EXPORTER_NAME = "chatgpt-archive";
   const EXPORTER_VERSION = version;
   const CONVERSATION_SOURCE_ROLE = "conversation_source";
@@ -2628,55 +2628,71 @@ ${reference.kind}`;
     }
     throw new Error(asset.sandboxPaths.length ? `No downloadable file ID for ${asset.sandboxPaths.join(", ")}` : "No downloadable first-party file reference");
   }
-  async function readUploadImage(url, fileId, size, mime, native, signal) {
+  function imageUploadInfo(asset, scope) {
+    var _a, _b;
+    const { fileId, expectedSizes: [size] } = asset;
+    const declaredMime = (_a = asset.mimeTypes[0]) == null ? void 0 : _a.toLowerCase();
+    if (!fileId || asset.inlineDataUrl || (scope == null ? void 0 : scope.projectId) || !(scope == null ? void 0 : scope.conversationId) || !asset.references.some((ref) => ref.kind === "user-upload") || asset.expectedSizes.length !== 1 || size <= 0 || asset.mimeTypes.length !== 1 || !/^image\/(png|jpeg|gif|webp)$/.test(declaredMime)) return null;
+    const name = asset.names.length === 1 ? asset.names[0] : "";
+    const extension = (_b = name.toLowerCase().match(/\.(png|jpe?g|gif|webp)$/)) == null ? void 0 : _b[1];
+    const filenameMime = extension && `image/${extension === "jpg" ? "jpeg" : extension}`;
+    return { fileId, size, declaredMime, filenameMime };
+  }
+  async function imageHeaderMime(blob) {
+    const prefix = String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+    if (prefix.startsWith("PNG\r\n\n")) return "image/png";
+    if (prefix.startsWith("ÿØÿ")) return "image/jpeg";
+    if (/^GIF8[79]a/.test(prefix)) return "image/gif";
+    if (prefix.startsWith("RIFF") && prefix.slice(8) === "WEBP") return "image/webp";
+    return null;
+  }
+  async function readUploadImage(url, upload, native, signal) {
+    const { fileId, size } = upload;
     if (!URL.canParse(url, location.origin)) throw new Error("Invalid image download target");
     const parsed = new URL(url, location.origin);
-    if (native || parsed.pathname === "/backend-api/estuary/content") {
+    const estuary = parsed.pathname === "/backend-api/estuary/content";
+    if (native || estuary) {
       const ids = parsed.searchParams.getAll("id");
-      if (parsed.origin !== location.origin || parsed.pathname !== "/backend-api/estuary/content" || ids.length !== 1 || ids[0] !== fileId) throw new Error("Unexpected image download target");
+      if (parsed.origin !== location.origin || !estuary || ids.length !== 1 || ids[0] !== fileId) throw new Error("Unexpected image download target");
     }
     const response = await fetchFileResponse(url, AbortSignal.any([signal, AbortSignal.timeout(6e4)]));
     const blob = await response.blob();
-    const type = blob.type.split(";")[0];
+    const type = blob.type.split(";")[0].trim();
+    const mime = estuary && type === upload.filenameMime ? type : upload.declaredMime;
     if (blob.size !== size || type && type !== "application/octet-stream" && type !== mime) {
       throw new Error(`Expected ${mime} (${size} bytes), received ${type} (${blob.size} bytes)`);
     }
     const head = await payloadHead(blob);
     const problem = describeErrorPayload({ declaredMimeType: mime, responseContentType: type, head });
     if (problem) throw new Error(`Download did not return the attachment: ${problem}`);
-    const prefix = String.fromCharCode(...new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
-    const matches = mime === "image/png" && prefix.startsWith("PNG\r\n\n") || mime === "image/jpeg" && prefix.startsWith("ÿØÿ") || mime === "image/gif" && /^GIF8[79]a/.test(prefix) || mime === "image/webp" && prefix.startsWith("RIFF") && prefix.slice(8) === "WEBP";
-    if (!matches) throw new Error(`Image header does not match ${mime}`);
-    return blob;
+    if (await imageHeaderMime(blob) !== mime) throw new Error(`Image header does not match ${mime}`);
+    return { blob, mimeType: mime };
   }
-  async function prepareDownload(asset, folder, signal, scope) {
+  async function prepareDownload(asset, folder, signal, upload, scope) {
     var _a;
-    const { fileId, expectedSizes: [size] } = asset;
-    const mime = (_a = asset.mimeTypes[0]) == null ? void 0 : _a.toLowerCase();
-    const imageUpload = !!fileId && !asset.inlineDataUrl && !(scope == null ? void 0 : scope.projectId) && !!(scope == null ? void 0 : scope.conversationId) && asset.references.some((ref) => ref.kind === "user-upload") && asset.expectedSizes.length === 1 && size > 0 && asset.mimeTypes.length === 1 && /^image\/(png|jpeg|gif|webp)$/.test(mime);
     let originalError;
     let resolved;
     try {
-      resolved = await resolveAsset(asset, signal, scope, imageUpload);
+      resolved = await resolveAsset(asset, signal, scope, !!upload);
     } catch (error) {
       signal.throwIfAborted();
-      if (!imageUpload || error instanceof PermanentAssetError || error instanceof ApiError && ![404, 410].includes(error.status)) throw error;
+      if (!upload || error instanceof PermanentAssetError || error instanceof ApiError && ![404, 410].includes(error.status)) throw error;
       originalError = error;
     }
     if (resolved) {
       const name = assetFileName(asset, resolved.name, resolved.mimeType);
-      const existing = await existingFile(folder, name);
-      if (imageUpload) resolved.expectedSize = size;
-      if (existing && await isUsableExistingFile(existing, resolved.expectedSize, resolved.mimeType)) {
-        return { resolved, existing };
-      }
-      if (!imageUpload) return { resolved };
+      const file = await existingFile(folder, name);
+      const existing = await inspectExistingFile(file, (upload == null ? void 0 : upload.size) ?? resolved.expectedSize, resolved.mimeType, upload);
+      if (existing) return { resolved, existing };
+      if (!upload) return { resolved };
     }
-    if (!fileId) throw originalError;
+    if (!upload) throw originalError;
+    const { fileId, size } = upload;
     for (const url of new Set(resolved == null ? void 0 : resolved.urls)) {
       try {
-        const blob = await readUploadImage(url, fileId, size, mime, false, signal);
-        return { resolved: { blob, urls: [], name: (resolved == null ? void 0 : resolved.name) ?? null, mimeType: mime, expectedSize: size } };
+        const image = await readUploadImage(url, upload, false, signal);
+        const name = image.mimeType === upload.declaredMime ? (resolved == null ? void 0 : resolved.name) ?? null : asset.names[0];
+        return { resolved: { ...image, urls: [], name, expectedSize: size } };
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof ApiError && [401, 429].includes(error.status)) throw error;
@@ -2693,18 +2709,18 @@ ${reference.kind}`;
         throw error;
       }
       if (descriptor.status !== "success") continue;
-      if (descriptor.file_size_bytes != null && descriptor.file_size_bytes !== size || descriptor.mime_type && descriptor.mime_type.toLowerCase() !== mime) {
+      const type = (_a = descriptor.mime_type) == null ? void 0 : _a.toLowerCase();
+      if (descriptor.file_size_bytes != null && descriptor.file_size_bytes !== size || type && type !== upload.declaredMime && type !== upload.filenameMime) {
         originalError = new Error("Native image metadata does not match the original upload");
         continue;
       }
       try {
-        const blob = await readUploadImage(descriptor.download_url, fileId, size, mime, true, signal);
+        const image = await readUploadImage(descriptor.download_url, upload, true, signal);
         return {
           resolved: {
-            blob,
+            ...image,
             urls: [],
             name: asset.names[0] ?? descriptor.file_name,
-            mimeType: mime,
             expectedSize: size,
             downloadSource: source
           }
@@ -2777,14 +2793,26 @@ ${reference.kind}`;
       return false;
     }
   }
-  async function isUsableExistingFile(file, expectedSize, declaredMimeType) {
-    if (file.size <= 0) return false;
-    if (expectedSize != null && file.size !== expectedSize) return false;
-    if (await isCachedDownloadDescriptor(file)) return false;
-    return !describeErrorPayload({
+  async function inspectExistingFile(file, expectedSize, declaredMimeType, upload) {
+    if (!file || file.size <= 0) return null;
+    if (expectedSize != null && file.size !== expectedSize) return null;
+    if (await isCachedDownloadDescriptor(file)) return null;
+    let mimeType = file.type || declaredMimeType;
+    if (upload) {
+      mimeType = await imageHeaderMime(file);
+      if (!mimeType || mimeType !== upload.declaredMime && mimeType !== upload.filenameMime) return null;
+    } else if (describeErrorPayload({
       declaredMimeType: declaredMimeType || file.type || null,
       head: await payloadHead(file)
-    });
+    })) return null;
+    return {
+      localFile: file.name,
+      status: "existing",
+      mimeType,
+      expectedSize,
+      actualSize: file.size,
+      sha256: await manifestHash(file)
+    };
   }
   function baseManifest(asset) {
     return {
@@ -2805,22 +2833,15 @@ ${reference.kind}`;
   }
   async function downloadAsset(asset, folder, signal, fileDownloadScope, options = {}) {
     const manifest = baseManifest(asset);
+    const upload = imageUploadInfo(asset, fileDownloadScope);
     const hintedName = assetFileName(
       asset,
       asset.names[0] ?? null,
       asset.mimeTypes[0] ?? null
     );
     const hintedExisting = await existingFile(folder, hintedName) ?? await existingFileByMarkers(folder, asset.aliases);
-    const hintedSize = asset.expectedSizes[0] ?? null;
-    if (hintedExisting && await isUsableExistingFile(hintedExisting, hintedSize, asset.mimeTypes[0] ?? null)) {
-      manifest.localFile = hintedExisting.name;
-      manifest.status = "existing";
-      manifest.mimeType = hintedExisting.type || asset.mimeTypes[0] || null;
-      manifest.expectedSize = hintedSize;
-      manifest.actualSize = hintedExisting.size;
-      manifest.sha256 = await manifestHash(hintedExisting);
-      return manifest;
-    }
+    const cached = await inspectExistingFile(hintedExisting, manifest.expectedSize, asset.mimeTypes[0] ?? null, upload);
+    if (cached) return { ...manifest, ...cached };
     if (asset.referenceOnly) {
       manifest.status = "reference-only";
       return manifest;
@@ -2842,17 +2863,9 @@ ${reference.kind}`;
       signal.throwIfAborted();
       manifest.attempts = attempt;
       try {
-        const { resolved, existing } = await prepareDownload(asset, folder, signal, fileDownloadScope);
+        const { resolved, existing } = await prepareDownload(asset, folder, signal, upload, fileDownloadScope);
         signal.throwIfAborted();
-        if (existing) {
-          manifest.localFile = existing.name;
-          manifest.status = "existing";
-          manifest.mimeType = existing.type || resolved.mimeType;
-          manifest.expectedSize = resolved.expectedSize;
-          manifest.actualSize = existing.size;
-          manifest.sha256 = await manifestHash(existing);
-          return manifest;
-        }
+        if (existing) return { ...manifest, ...existing };
         const name = assetFileName(asset, resolved.name, resolved.mimeType);
         const file = await writeResolvedAsset(resolved, folder, name, signal);
         if (resolved.expectedSize != null && file.size !== resolved.expectedSize) {
